@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "name": "Advance New Order System",
+  "version": "0.2.0",
+  "description": "Scrape order rows from Matchcraft Superadmin and push them to the Advance New Order System app.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "permissions": ["storage", "activeTab", "scripting"],
+  "host_permissions": [
+    "https://superusers.advertiserreports.com/*",
+    "https://*.advertiserreports.com/*",
+    "https://*.matchcraft.com/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "action": {
+    "default_title": "Advance New Order System",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://superusers.advertiserreports.com/*",
+        "https://*.advertiserreports.com/*",
+        "https://*.matchcraft.com/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

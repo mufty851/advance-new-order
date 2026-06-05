@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Advance New Order System</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; width: 320px; margin: 0; padding: 14px; color: #1f2937; }
+    h1 { font-size: 14px; margin: 0 0 4px; color: #1d4ed8; }
+    .sub { font-size: 11px; color: #6b7280; margin-bottom: 12px; }
+    button { width: 100%; margin-top: 8px; padding: 8px; font-size: 13px; font-weight: 600; background: #2563eb; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
+    button:hover { background: #1d4ed8; }
+    button:disabled { background: #93c5fd; cursor: not-allowed; }
+    .secondary { background: #fff; color: #1f2937; border: 1px solid #d1d5db; }
+    .secondary:hover { background: #f3f4f6; }
+    .status { margin-top: 10px; font-size: 12px; padding: 8px; border-radius: 6px; white-space: pre-line; }
+    .status.ok { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+    .status.err { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+    .status.info { background: #eff6ff; color: #1e3a8a; border: 1px solid #bfdbfe; }
+    .preview { margin-top: 8px; font-size: 11px; color: #6b7280; line-height: 1.5; }
+    .preview strong { color: #374151; }
+  </style>
+</head>
+<body>
+  <h1>Advance New Order System</h1>
+  <div class="sub">Sends to <span style="font-family:monospace">localhost:3001</span></div>
+
+  <button id="preview" class="secondary">Preview rows on this page</button>
+  <button id="send">Scrape this page → Send to App</button>
+
+  <div id="msg" style="display:none"></div>
+  <div id="rowPreview" class="preview"></div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

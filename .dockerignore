@@ -1,0 +1,12 @@
+**/node_modules
+**/.vite
+**/dist
+**/build
+.git
+.env
+.env.local
+advance.db
+.DS_Store
+.claude
+Dockerfile
+docker-compose.yml

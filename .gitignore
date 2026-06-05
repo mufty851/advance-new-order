@@ -1,0 +1,10 @@
+node_modules
+client/node_modules
+client/dist
+.DS_Store
+advance.db
+advance.db-shm
+advance.db-wal
+.env
+.env.local
+.vite

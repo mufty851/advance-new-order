@@ -1,0 +1,22 @@
+{
+  "name": "advance-new-order",
+  "version": "0.2.0",
+  "private": true,
+  "scripts": {
+    "start": "concurrently \"npm run server\" \"npm run client\"",
+    "server": "SERVER_PORT=3001 node server/index.js",
+    "client": "npm run dev --prefix client",
+    "install:all": "npm install && cd client && npm install",
+    "build:icons": "node tools/build-icons.js"
+  },
+  "dependencies": {
+    "archiver": "^7.0.1",
+    "better-sqlite3": "^12.9.0",
+    "cors": "^2.8.5",
+    "express": "^4.19.2"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2",
+    "sharp": "^0.33.5"
+  }
+}

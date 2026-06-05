@@ -1,0 +1,109 @@
+const express = require('express');
+const router = express.Router();
+const db = require('../db');
+
+const ALLOWED_SORT = new Set([
+  'name', 'account_id', 'account_name',
+  'business_vertical', 'first_activation_date',
+  'last_seen_at', 'matchcraft_order_id',
+]);
+
+// MM/DD/YYYY → YYYY-MM-DD as a SQL fragment for date filtering.
+// Returns NULL when the value doesn't match the expected format.
+const ISO_FAD = `
+  CASE WHEN length(o.first_activation_date) = 10
+  THEN substr(o.first_activation_date, 7, 4) || '-' ||
+       substr(o.first_activation_date, 1, 2) || '-' ||
+       substr(o.first_activation_date, 4, 2)
+  ELSE NULL END
+`;
+
+// Per-order two-pill status enrichment. NULL when no send exists for that kind.
+const STATUS_SELECT = `
+  (SELECT status FROM sends s
+   WHERE s.matchcraft_order_id = o.matchcraft_order_id AND s.kind = 'fulfillment'
+   ORDER BY s.id DESC LIMIT 1) AS fulfillment_status,
+  (SELECT status FROM sends s
+   WHERE s.matchcraft_order_id = o.matchcraft_order_id AND s.kind = 'client'
+   ORDER BY s.id DESC LIMIT 1) AS client_status
+`;
+
+router.get('/verticals', (req, res) => {
+  try {
+    const rows = db.prepare(`
+      SELECT DISTINCT business_vertical
+      FROM orders
+      WHERE business_vertical IS NOT NULL AND business_vertical != ''
+      ORDER BY business_vertical ASC
+    `).all();
+    res.json(rows.map(r => r.business_vertical));
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.get('/', (req, res) => {
+  const search = (req.query.search || '').toString().trim();
+  const sortRaw = (req.query.sort || 'last_seen_at').toString();
+  const dirRaw = (req.query.dir || 'desc').toString().toLowerCase();
+  const sort = ALLOWED_SORT.has(sortRaw) ? sortRaw : 'last_seen_at';
+  const dir = dirRaw === 'asc' ? 'ASC' : 'DESC';
+
+  const where = [];
+  const params = [];
+
+  if (req.query.vertical) {
+    where.push('o.business_vertical = ?');
+    params.push(String(req.query.vertical));
+  }
+  if (req.query.importedAfter) {
+    where.push('i.imported_at >= ?');
+    params.push(String(req.query.importedAfter));
+  }
+  if (req.query.importedBefore) {
+    where.push('i.imported_at <= ?');
+    params.push(String(req.query.importedBefore) + ' 23:59:59');
+  }
+  if (req.query.firstActivationAfter) {
+    where.push(`${ISO_FAD} >= ?`);
+    params.push(String(req.query.firstActivationAfter));
+  }
+  if (req.query.firstActivationBefore) {
+    where.push(`${ISO_FAD} <= ?`);
+    params.push(String(req.query.firstActivationBefore));
+  }
+  if (search) {
+    where.push(`(
+      o.matchcraft_order_id LIKE ? OR
+      o.name LIKE ? OR
+      o.account_id LIKE ? OR
+      o.account_name LIKE ? OR
+      o.business_vertical LIKE ?
+    )`);
+    const like = `%${search}%`;
+    params.push(like, like, like, like, like);
+  }
+
+  const sql = `
+    SELECT o.matchcraft_order_id, o.name, o.account_id, o.account_name,
+           o.business_vertical, o.first_activation_date,
+           o.last_import_id, o.last_seen_at,
+           i.imported_at,
+           ${STATUS_SELECT}
+    FROM orders o
+    LEFT JOIN imports i ON i.id = o.last_import_id
+    ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+    ORDER BY o.${sort} ${dir}
+    LIMIT 1000
+  `;
+
+  try {
+    const rows = db.prepare(sql).all(...params);
+    res.json(rows);
+  } catch (e) {
+    console.error('GET /api/orders error:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+module.exports = router;
