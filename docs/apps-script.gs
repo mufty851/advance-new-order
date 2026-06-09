@@ -18,6 +18,12 @@
 // "Manage deployments → Edit". Editing existing deployments has been observed
 // to keep stale access settings even after they appear to change.
 //
+// Attachment format (optional fields in the POST body):
+//   Single:   { attachment:  { base64: "...", name: "file.pdf", mime: "application/pdf" } }
+//   Multiple: { attachments: [ { base64: "...", name: "a.pdf" }, { base64: "...", name: "b.pdf" } ] }
+//   If both are present, `attachments` array takes precedence.
+//   base64 must be standard base64 (no data-URL prefix).
+//
 // Quotas:
 //   - Workspace Gmail: 1500 sends/day
 //   - Free Gmail:      100 sends/day
@@ -61,12 +67,25 @@ function doPost(e) {
       opts.from = 'clientsupport@matchcraft.com';
     }
 
-    if (body.attachment && body.attachment.base64 && body.attachment.name) {
-      opts.attachments = [Utilities.newBlob(
-        Utilities.base64Decode(body.attachment.base64),
-        body.attachment.mime || 'application/octet-stream',
-        body.attachment.name
-      )];
+    // Build attachments list.
+    // Supports both a single `attachment` object and a `attachments` array.
+    // Each item: { base64: string, name: string, mime?: string }
+    var attachmentBlobs = [];
+    var rawList = [];
+    if (Array.isArray(body.attachments) && body.attachments.length > 0) {
+      rawList = body.attachments;
+    } else if (body.attachment && body.attachment.base64 && body.attachment.name) {
+      rawList = [body.attachment];
+    }
+    for (var j = 0; j < rawList.length; j++) {
+      var a = rawList[j];
+      if (a && a.base64 && a.name) {
+        attachmentBlobs.push(Utilities.newBlob(
+          Utilities.base64Decode(a.base64),
+          a.mime || 'application/octet-stream',
+          a.name
+        ));
+      }
     }
 
     if (useAlias) {
@@ -74,9 +93,10 @@ function doPost(e) {
         from: opts.from,
         name: opts.name,
         replyTo: opts.replyTo,
-        attachments: opts.attachments || [],
+        attachments: attachmentBlobs,
       });
     } else {
+      opts.attachments = attachmentBlobs;
       MailApp.sendEmail(opts);
     }
 
