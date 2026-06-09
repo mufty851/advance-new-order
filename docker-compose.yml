@@ -2,9 +2,9 @@ services:
   app:
     build: .
     ports:
-      - "3001:3001"
+      - "3002:3002"
     environment:
-      - SERVER_PORT=3001
+      - SERVER_PORT=3002
       - NODE_ENV=production
     volumes:
       - ./advance.db:/app/advance.db

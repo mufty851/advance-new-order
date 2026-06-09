@@ -23,9 +23,11 @@ docker-compose up               # Subsequent runs (seconds)
 docker-compose down             # Stop
 ```
 
-**App URL:** http://localhost:3001
+**App URL:** http://localhost:3002
 
 **Chrome extension:** download from app's Extension page → unzip → `chrome://extensions` → Developer mode → Load unpacked → pick the unzipped folder.
+
+> **Note:** The extension has `http://localhost:3001` hardcoded in `popup.js`. If the app runs on 3002, update that URL in the extension source and reload it via `chrome://extensions`.
 
 ---
 
@@ -44,7 +46,7 @@ docker-compose down             # Stop
 | Layer | Tech |
 |-------|------|
 | Frontend | React 18 + Vite + TailwindCSS + react-router-dom (built statically, served by Express) |
-| Backend | Node.js + Express (port 3001 via `SERVER_PORT` env var, NOT `PORT`) |
+| Backend | Node.js + Express (port 3002 via `SERVER_PORT` env var, NOT `PORT`) |
 | Database | SQLite via `better-sqlite3` v12 |
 | Email | Google Apps Script web app (one-time deploy by Anup) |
 | Zip | `archiver` package (used to ship the Chrome extension as a download from the app) |
@@ -304,14 +306,14 @@ This is documented in the in-app Settings setup steps.
 
 ### Important: SERVER_PORT vs PORT
 
-Server uses `process.env.SERVER_PORT` (not `PORT`) to avoid conflict with various dev tooling that injects `PORT`. All scripts pass `SERVER_PORT=3001`.
+Server uses `process.env.SERVER_PORT` (not `PORT`) to avoid conflict with various dev tooling that injects `PORT`. The port is set in `docker-compose.yml` only (currently 3002). The `package.json` `server` script no longer hardcodes it.
 
 ### Server Serves Frontend (Docker setup)
 
 `server/index.js` serves built React frontend from `client/dist/`:
 - If `client/dist/` exists → Express serves it as static + catch-all for client-side routing
 - If not → API server only (local dev fallback)
-- Single URL http://localhost:3001 = both API and frontend in Docker
+- Single URL http://localhost:3002 = both API and frontend in Docker
 
 ---
 
@@ -338,7 +340,7 @@ COPY client/package*.json ./client/
 RUN cd client && npm install
 COPY . .
 RUN cd client && npm run build       # Build React → client/dist/
-EXPOSE 3001
+EXPOSE 3002
 CMD ["npm", "run", "server"]
 ```
 
@@ -348,14 +350,16 @@ services:
   app:
     build: .
     ports:
-      - "3001:3001"
+      - "3002:3002"
     environment:
-      - SERVER_PORT=3001
+      - SERVER_PORT=3002
       - NODE_ENV=production
     volumes:
       - ./advance.db:/app/advance.db    # Only DB persists across rebuilds
     command: npm run server
 ```
+
+> **Port note:** Changed from 3001 → 3002 because 3001 was occupied by another local app. `package.json` `server` script no longer hardcodes `SERVER_PORT` — the value comes entirely from `docker-compose.yml`.
 
 **`.dockerignore`** — does NOT exclude `extension/` (the app needs it to ship downloads). Excludes `**/node_modules`, dist, build, .env, etc.
 
@@ -434,7 +438,7 @@ Priority order:
 1. **First real production-scale bulk send** — pick an import with 50-200 orders, run Send to Fulfillment, watch the Sent page populate, audit a few delivered emails.
 2. **Add real fulfillment recipient(s)** to the seeded Fulfillment template (currently empty).
 3. **Document the Apps Script deploy** somewhere shareable (the in-app setup steps cover it but a one-page doc for teammates would help).
-4. **Test Docker on Windows** — copy project, install Docker Desktop, `docker-compose up`, verify http://localhost:3001 loads.
+4. **Test Docker on Windows** — copy project, install Docker Desktop, `docker-compose up`, verify http://localhost:3002 loads.
 5. **Push to GitHub** for team access. Add the project as a private repo.
 
 ---

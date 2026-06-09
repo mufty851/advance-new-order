@@ -25,10 +25,8 @@ function Header() {
         </div>
         <nav className="flex gap-1 flex-wrap justify-end">
           <NavLink to="/" end className={linkClass}>Imports</NavLink>
-          <NavLink to="/orders" className={linkClass}>Orders</NavLink>
-          <NavLink to="/fulfilled" className={linkClass}>Sent to Fulfillment</NavLink>
-          <NavLink to="/sent-to-client" className={linkClass}>Sent to Client</NavLink>
-          <NavLink to="/sent" className={linkClass}>Sent</NavLink>
+          <NavLink to="/orders" className={linkClass}>All Orders</NavLink>
+          <NavLink to="/sent" className={linkClass}>Email Log</NavLink>
           <NavLink to="/settings" className={linkClass}>Settings</NavLink>
         </nav>
       </div>
@@ -45,8 +43,8 @@ export default function App() {
           <Routes>
             <Route path="/" element={<HomePage />} />
             <Route path="/orders" element={<OrdersPage />} />
-            <Route path="/fulfilled" element={<SentToFulfillmentPage />} />
-            <Route path="/sent-to-client" element={<SentToClientPage />} />
+            <Route path="/fulfilled" element={<Navigate to="/orders?fulfillmentStatus=sent" replace />} />
+            <Route path="/sent-to-client" element={<Navigate to="/orders?clientStatus=sent" replace />} />
             <Route path="/sent" element={<SentEmailsPage />} />
             <Route path="/imports/:id" element={<ImportDetailPage />} />
 

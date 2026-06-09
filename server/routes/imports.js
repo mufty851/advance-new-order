@@ -49,8 +49,8 @@ router.post('/', (req, res) => {
       INSERT INTO orders (
         matchcraft_order_id, name, account_id, account_name,
         business_vertical, first_activation_date,
-        last_import_id, last_seen_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        last_import_id, first_imported_at, last_seen_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
       ON CONFLICT(matchcraft_order_id) DO UPDATE SET
         name = excluded.name,
         account_id = excluded.account_id,
@@ -134,7 +134,9 @@ router.get('/:id', (req, res) => {
   const orders = db.prepare(`
     SELECT matchcraft_order_id, name, account_id, account_name,
            business_vertical, first_activation_date,
-           last_import_id, last_seen_at
+           last_import_id, first_imported_at, last_seen_at,
+           fulfillment_status, fulfillment_sent_at,
+           client_status, client_sent_at
     FROM orders
     WHERE last_import_id = ?
     ORDER BY account_name ASC, name ASC
@@ -305,6 +307,20 @@ async function runSendJob(job, importId, templateId, ordersToSend) {
       console.error('insert sends row failed:', e);
     }
 
+    // Update per-order status column based on template kind.
+    try {
+      const kind = template.kind || 'fulfillment';
+      if (kind === 'fulfillment') {
+        db.prepare(`UPDATE orders SET fulfillment_status = ?, fulfillment_sent_at = ? WHERE matchcraft_order_id = ?`)
+          .run(status, sentAt || new Date().toISOString(), order.matchcraft_order_id);
+      } else {
+        db.prepare(`UPDATE orders SET client_status = ?, client_sent_at = ? WHERE matchcraft_order_id = ?`)
+          .run(status, sentAt || new Date().toISOString(), order.matchcraft_order_id);
+      }
+    } catch (e) {
+      console.error('update order status failed:', e);
+    }
+
     if (status === 'sent') job.sent++;
     else job.failed++;
 
@@ -330,13 +346,28 @@ router.post('/:id/send', (req, res) => {
     });
   }
 
-  const orders = db.prepare(`
-    SELECT matchcraft_order_id, name, account_id, account_name,
-           business_vertical, first_activation_date
-    FROM orders
-    WHERE last_import_id = ?
-    ORDER BY account_name ASC, name ASC
-  `).all(importId);
+  // Optional: selective send — array of matchcraft_order_ids to send.
+  const selectedIds = Array.isArray(req.body && req.body.orderIds) ? req.body.orderIds : null;
+
+  let orders;
+  if (selectedIds && selectedIds.length > 0) {
+    const placeholders = selectedIds.map(() => '?').join(',');
+    orders = db.prepare(`
+      SELECT matchcraft_order_id, name, account_id, account_name,
+             business_vertical, first_activation_date
+      FROM orders
+      WHERE last_import_id = ? AND matchcraft_order_id IN (${placeholders})
+      ORDER BY account_name ASC, name ASC
+    `).all(importId, ...selectedIds);
+  } else {
+    orders = db.prepare(`
+      SELECT matchcraft_order_id, name, account_id, account_name,
+             business_vertical, first_activation_date
+      FROM orders
+      WHERE last_import_id = ?
+      ORDER BY account_name ASC, name ASC
+    `).all(importId);
+  }
 
   if (orders.length === 0) {
     return res.status(400).json({ error: 'No orders in this import to send.' });

@@ -40,7 +40,12 @@ db.exec(`
     business_vertical TEXT,
     first_activation_date TEXT,
     last_import_id INTEGER REFERENCES imports(id),
-    last_seen_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    first_imported_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    last_seen_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    fulfillment_status TEXT,
+    fulfillment_sent_at DATETIME,
+    client_status TEXT,
+    client_sent_at DATETIME
   );
 `);
 
@@ -102,6 +107,11 @@ try {
   ensureColumn('orders', 'account_name', 'TEXT');
   ensureColumn('orders', 'business_vertical', 'TEXT');
   ensureColumn('orders', 'first_activation_date', 'TEXT');
+  ensureColumn('orders', 'first_imported_at', 'DATETIME');
+  ensureColumn('orders', 'fulfillment_status', 'TEXT');
+  ensureColumn('orders', 'fulfillment_sent_at', 'DATETIME');
+  ensureColumn('orders', 'client_status', 'TEXT');
+  ensureColumn('orders', 'client_sent_at', 'DATETIME');
   ensureColumn('imports', 'orphan_count', 'INTEGER DEFAULT 0');
   ensureColumn('imports', 'send_status', 'TEXT');
   ensureColumn('imports', 'last_sent_at', 'DATETIME');

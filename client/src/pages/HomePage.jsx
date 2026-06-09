@@ -8,16 +8,16 @@ function formatDate(s) {
   return d.toLocaleString();
 }
 
-function StatusPill({ b }) {
-  if (!b.send_status) return <span className="text-gray-400 text-xs">—</span>;
-  if (b.send_status === 'all_sent') {
-    return <span className="pill bg-green-100 text-green-800" title={`Sent: ${b.sent_count}`}>✓ Sent</span>;
+function StatusPill({ status, sent, failed }) {
+  if (!status) return <span className="text-gray-400 text-xs">—</span>;
+  if (status === 'all_sent') {
+    return <span className="inline-flex items-center text-xs font-medium px-2 py-0.5 rounded-full bg-green-50 text-green-700 border border-green-200">Sent {sent}</span>;
   }
-  if (b.send_status === 'partial') {
-    return <span className="pill bg-amber-100 text-amber-800" title={`Sent: ${b.sent_count}, Failed: ${b.failed_count}`}>⚠ Partial</span>;
+  if (status === 'partial') {
+    return <span className="inline-flex items-center text-xs font-medium px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">Partial {sent}/{sent + failed}</span>;
   }
-  if (b.send_status === 'failed') {
-    return <span className="pill bg-red-100 text-red-800" title={`Failed: ${b.failed_count}`}>✗ Failed</span>;
+  if (status === 'failed') {
+    return <span className="inline-flex items-center text-xs font-medium px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200">Failed</span>;
   }
   return <span className="text-gray-400 text-xs">—</span>;
 }
@@ -91,36 +91,40 @@ export default function HomePage() {
       {imports && imports.length > 0 && (
         <div className="card overflow-hidden">
           <table className="w-full text-sm">
-            <thead className="bg-gray-50 text-gray-600 text-xs uppercase tracking-wide">
+            <thead className="bg-brand-100 text-brand-700 text-xs font-semibold uppercase tracking-wide">
               <tr>
                 <th className="text-left px-4 py-3">Import #</th>
-                <th className="text-left px-4 py-3">Scraped at</th>
                 <th className="text-left px-4 py-3">Imported at</th>
                 <th className="text-right px-4 py-3">Orders</th>
-                <th className="text-left px-4 py-3">Send status</th>
+                <th className="text-left px-4 py-3">Fulfillment</th>
+                <th className="text-left px-4 py-3">Client</th>
                 <th className="px-4 py-3"></th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody className="divide-y divide-brand-100">
               {imports.map(b => (
-                <tr key={b.id} className="hover:bg-gray-50">
-                  <td className="px-4 py-3 font-mono text-xs text-gray-700">#{b.id}</td>
-                  <td className="px-4 py-3 text-gray-700">{formatDate(b.scraped_at)}</td>
-                  <td className="px-4 py-3 text-gray-700">{formatDate(b.imported_at)}</td>
-                  <td className="px-4 py-3 text-right font-medium">{b.order_count}</td>
-                  <td className="px-4 py-3"><StatusPill b={b} /></td>
+                <tr key={b.id} className="bg-white hover:bg-brand-50">
+                  <td className="px-4 py-3 font-mono text-xs text-gray-600">#{b.id}</td>
+                  <td className="px-4 py-3 text-gray-700 text-xs">{formatDate(b.imported_at)}</td>
+                  <td className="px-4 py-3 text-right font-medium text-gray-900">{b.order_count}</td>
+                  <td className="px-4 py-3">
+                    <StatusPill status={b.send_status} sent={b.sent_count} failed={b.failed_count} />
+                  </td>
+                  <td className="px-4 py-3">
+                    <StatusPill status={b.client_send_status} sent={b.client_sent_count} failed={b.client_failed_count} />
+                  </td>
                   <td className="px-4 py-3 text-right whitespace-nowrap">
                     {b.order_count > 0 && (
                       <a
                         href={`/api/imports/${b.id}/export.csv`}
                         download
-                        className="text-gray-600 hover:text-brand-700 hover:underline text-sm mr-4"
+                        className="text-gray-500 hover:text-brand-700 hover:underline text-xs mr-4"
                         title="Download this batch as CSV"
                       >
                         CSV
                       </a>
                     )}
-                    <Link to={`/imports/${b.id}`} className="text-brand-700 hover:underline text-sm">
+                    <Link to={`/imports/${b.id}`} className="text-brand-700 hover:underline text-sm font-medium">
                       View →
                     </Link>
                   </td>

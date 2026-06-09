@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 
 // Three phases: 'pick' (template picker + confirm), 'progress' (live counter), 'done' (summary).
-export default function SendModal({ importId, orderCount, templates, onClose, onComplete }) {
+// orderIds: optional array of specific order IDs to send (selective send). If null, sends all.
+// sendKind: 'fulfillment' | 'client' — used for modal title copy.
+export default function SendModal({ importId, orderCount, orderIds, sendKind, templates, onClose, onComplete }) {
   const defaultTemplate = templates.find(t => t.is_default) || templates[0];
   const [phase, setPhase] = useState('pick');
   const [templateId, setTemplateId] = useState(defaultTemplate?.id || '');
@@ -17,7 +19,7 @@ export default function SendModal({ importId, orderCount, templates, onClose, on
     setRetrying(retry);
     try {
       const url = retry ? `/api/imports/${importId}/send/retry` : `/api/imports/${importId}/send`;
-      const body = retry ? {} : { templateId };
+      const body = retry ? {} : { templateId, ...(orderIds && orderIds.length ? { orderIds } : {}) };
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -64,10 +66,12 @@ export default function SendModal({ importId, orderCount, templates, onClose, on
       <div className="card max-w-lg w-full p-6 bg-white" onClick={e => e.stopPropagation()}>
         {phase === 'pick' && (
           <>
-            <h2 className="text-lg font-bold mb-2">Send to Fulfillment</h2>
+            <h2 className="text-lg font-bold mb-2">
+              Send to {sendKind === 'client' ? 'Client' : 'Fulfillment'}
+            </h2>
             <p className="text-sm text-gray-600 mb-4">
               Sending will fire <strong>{orderCount}</strong> separate email{orderCount === 1 ? '' : 's'} —
-              one per order in this import. The subject and body are rendered per order using the chosen template.
+              one per order. The subject and body are rendered per order using the chosen template.
             </p>
 
             <label className="label">Template</label>

@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "start": "concurrently \"npm run server\" \"npm run client\"",
-    "server": "SERVER_PORT=3001 node server/index.js",
+    "server": "node server/index.js",
     "client": "npm run dev --prefix client",
     "install:all": "npm install && cd client && npm install",
     "build:icons": "node tools/build-icons.js"

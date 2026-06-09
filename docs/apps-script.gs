@@ -40,7 +40,26 @@ function doPost(e) {
       to: (body.recipients || []).join(','),
       subject: body.subject,
       body: body.body,
+      name: 'Client Support',
+      replyTo: 'clientsupport@matchcraft.com',
     };
+    // Send from the alias connected to this Google account.
+    // The alias "Client Support <clientsupport@matchcraft.com>" must already
+    // exist in Gmail Settings → Accounts. GmailApp.sendEmail supports `from`
+    // only for aliases; MailApp does not, so we switch to GmailApp here.
+    var useAlias = false;
+    try {
+      var aliases = GmailApp.getAliases();
+      for (var i = 0; i < aliases.length; i++) {
+        if (aliases[i].indexOf('clientsupport@matchcraft.com') !== -1) {
+          useAlias = true;
+          break;
+        }
+      }
+    } catch (_) {}
+    if (useAlias) {
+      opts.from = 'clientsupport@matchcraft.com';
+    }
 
     if (body.attachment && body.attachment.base64 && body.attachment.name) {
       opts.attachments = [Utilities.newBlob(
@@ -50,7 +69,16 @@ function doPost(e) {
       )];
     }
 
-    MailApp.sendEmail(opts);
+    if (useAlias) {
+      GmailApp.sendEmail(opts.to, opts.subject, opts.body, {
+        from: opts.from,
+        name: opts.name,
+        replyTo: opts.replyTo,
+        attachments: opts.attachments || [],
+      });
+    } else {
+      MailApp.sendEmail(opts);
+    }
 
     return ContentService
       .createTextOutput(JSON.stringify({ ok: true }))

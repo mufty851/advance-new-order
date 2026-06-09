@@ -1,4 +1,4 @@
-const APP_URL = 'http://localhost:3001';
+const APP_URL = 'http://localhost:3002';
 
 const $ = (id) => document.getElementById(id);
 

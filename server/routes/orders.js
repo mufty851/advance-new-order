@@ -6,6 +6,7 @@ const ALLOWED_SORT = new Set([
   'name', 'account_id', 'account_name',
   'business_vertical', 'first_activation_date',
   'last_seen_at', 'matchcraft_order_id',
+  'first_imported_at', 'fulfillment_status', 'client_status',
 ]);
 
 // MM/DD/YYYY → YYYY-MM-DD as a SQL fragment for date filtering.
@@ -18,14 +19,12 @@ const ISO_FAD = `
   ELSE NULL END
 `;
 
-// Per-order two-pill status enrichment. NULL when no send exists for that kind.
+// Use direct columns maintained on orders table for status.
 const STATUS_SELECT = `
-  (SELECT status FROM sends s
-   WHERE s.matchcraft_order_id = o.matchcraft_order_id AND s.kind = 'fulfillment'
-   ORDER BY s.id DESC LIMIT 1) AS fulfillment_status,
-  (SELECT status FROM sends s
-   WHERE s.matchcraft_order_id = o.matchcraft_order_id AND s.kind = 'client'
-   ORDER BY s.id DESC LIMIT 1) AS client_status
+  o.fulfillment_status,
+  o.fulfillment_sent_at,
+  o.client_status,
+  o.client_sent_at
 `;
 
 router.get('/verticals', (req, res) => {
@@ -55,6 +54,27 @@ router.get('/', (req, res) => {
   if (req.query.vertical) {
     where.push('o.business_vertical = ?');
     params.push(String(req.query.vertical));
+  }
+  // fulfillmentStatus: 'sent' | 'failed' | 'not_sent' (null rows)
+  if (req.query.fulfillmentStatus) {
+    if (req.query.fulfillmentStatus === 'not_sent') {
+      where.push('(o.fulfillment_status IS NULL)');
+    } else {
+      where.push('o.fulfillment_status = ?');
+      params.push(String(req.query.fulfillmentStatus));
+    }
+  }
+  if (req.query.clientStatus) {
+    if (req.query.clientStatus === 'not_sent') {
+      where.push('(o.client_status IS NULL)');
+    } else {
+      where.push('o.client_status = ?');
+      params.push(String(req.query.clientStatus));
+    }
+  }
+  if (req.query.importId) {
+    where.push('o.last_import_id = ?');
+    params.push(parseInt(req.query.importId, 10));
   }
   if (req.query.importedAfter) {
     where.push('i.imported_at >= ?');
@@ -87,7 +107,7 @@ router.get('/', (req, res) => {
   const sql = `
     SELECT o.matchcraft_order_id, o.name, o.account_id, o.account_name,
            o.business_vertical, o.first_activation_date,
-           o.last_import_id, o.last_seen_at,
+           o.last_import_id, o.first_imported_at, o.last_seen_at,
            i.imported_at,
            ${STATUS_SELECT}
     FROM orders o
