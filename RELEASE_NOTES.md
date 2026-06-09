@@ -2,6 +2,72 @@
 
 ---
 
+## v1.2.0 — Order UX Polish, Archive, Color Coding, Template Import/Export, Settings Persistence
+
+**Branch:** `feature/v1.2-order-ux-polish`
+**Date:** 2026-06-09
+
+### What's new
+
+#### Send buttons — selection required
+- "Send to Fulfillment" and "Send to Client" buttons are now **disabled until orders are selected**. There is no longer a "send all" fallback. Select the orders you want, then send.
+
+#### Central order database — no overlap
+- A new `import_orders` junction table tracks which orders appeared in each scrape batch. This means:
+  - **All Orders** is the deduplicated master list — each order ID appears exactly once.
+  - **Import Detail** shows all orders that were in that specific scrape, even after those orders are re-imported into a later batch (previously they would disappear from the old import).
+  - Re-importing the same order updates `last_seen_at` only — `first_imported_at` is never overwritten.
+
+#### Color-coded rows
+Orders are visually staged by left-border color and background tint — consistent across Import Detail and All Orders:
+
+| Stage | Color |
+|---|---|
+| Both sent | Green |
+| Fulfillment sent | Teal |
+| Client sent | Purple |
+| Any failed | Red |
+| Archived | Gray, dimmed |
+| Pending | White |
+
+#### Archive / unarchive
+- Archive button (box icon) on every order row in All Orders.
+- Archived orders are hidden by default — click **Show archived** pill to reveal.
+- Archiving preserves all status columns; the order can be unarchived at any time.
+
+#### Modern filter UI
+- FilterBar is now collapsed by default with an active-count badge.
+- Expands to a card with date ranges shown inline (from / to side by side).
+- Active filters appear as dismissible chips below the trigger.
+
+#### Template import / export
+- **Export:** Download all templates as a JSON file from the Templates page header.
+- **Import:** Upload a previously exported JSON file. Merge mode (default) skips templates that already exist by name+kind. Replace mode clears templates of the imported kinds first.
+- Use this to back up and restore templates across machines or after a DB reset.
+
+#### Settings persistence across rebuilds
+- `APPS_SCRIPT_URL` and `APPS_SCRIPT_SECRET` can now be set as environment variables in `docker-compose.yml`.
+- On startup, if these env vars are present and the DB settings row is empty, the values are seeded automatically.
+- **One-time action:** After configuring the URL and secret in Settings, copy those values into `docker-compose.yml` — they will survive any future DB reset or fresh clone.
+
+### How to deploy
+
+```bash
+docker-compose up --build
+```
+
+No manual DB migration needed — all new columns and tables are created automatically on startup.
+
+---
+
+## v1.1.1 — GmailApp alias confirmed working
+
+**Date:** 2026-06-09
+
+Apps Script alias detection simplified — always uses `GmailApp.sendEmail` with `from: clientsupport@matchcraft.com` directly. Removed the silent fallback to MailApp that caused the alias to be bypassed when the Gmail OAuth scope wasn't yet authorized.
+
+---
+
 ## v1.1.0 — Import UX Overhaul + Email Alias + Per-Order Status Tracking
 
 **Branch:** `feature/v1.1-import-ux-email-alias`
