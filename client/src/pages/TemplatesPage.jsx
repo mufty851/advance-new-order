@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import TemplateEditor from '../components/TemplateEditor';
 
 export default function TemplatesPage() {
   const [templates, setTemplates] = useState(null);
+  const [importResult, setImportResult] = useState(null);
+  const [importing, setImporting] = useState(false);
+  const fileInputRef = useRef(null);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(null); // null | 'new-fulfillment' | 'new-client' | template
   const [busy, setBusy] = useState(false);
@@ -27,6 +30,33 @@ export default function TemplatesPage() {
     setBusy(true);
     try { await fetch(`/api/templates/${t.id}`, { method: 'DELETE' }); setEditing(null); load(); }
     finally { setBusy(false); }
+  }
+
+  async function handleImportFile(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImporting(true);
+    setImportResult(null);
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const templates = parsed.templates || (Array.isArray(parsed) ? parsed : null);
+      if (!templates) throw new Error('Invalid file: expected { templates: [...] }');
+      const res = await fetch('/api/templates/import.json', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ templates, mode: 'merge' }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Import failed');
+      setImportResult({ ok: true, inserted: json.inserted, skipped: json.skipped });
+      load();
+    } catch (err) {
+      setImportResult({ ok: false, error: err.message });
+    } finally {
+      setImporting(false);
+      e.target.value = '';
+    }
   }
 
   if (editing) {
@@ -113,11 +143,44 @@ export default function TemplatesPage() {
 
   return (
     <div>
-      <div className="card p-4 mb-6 bg-brand-50 border-brand-100 text-sm text-gray-700">
-        <strong>Fulfillment templates</strong> have one fixed recipient list — used by the Send to Fulfillment button on an Import.{' '}
-        <strong>Client templates</strong> have per-vertical routing — different subject + recipients per business vertical, sent from the Sent to Fulfillment tab.
-        Body is shared across verticals.
+      <div className="flex items-start justify-between mb-4 gap-4 flex-wrap">
+        <div className="card p-4 flex-1 bg-brand-50 border-brand-100 text-sm text-gray-700">
+          <strong>Fulfillment templates</strong> have a fixed recipient list.{' '}
+          <strong>Client templates</strong> route per vertical with different recipients per bucket.
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <a
+            href="/api/templates/export.json"
+            download
+            className="btn-secondary text-sm inline-flex items-center gap-1.5"
+          >
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+            </svg>
+            Export JSON
+          </a>
+          <button
+            className="btn-secondary text-sm inline-flex items-center gap-1.5"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={importing}
+          >
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+            </svg>
+            {importing ? 'Importing…' : 'Import JSON'}
+          </button>
+          <input ref={fileInputRef} type="file" accept=".json" className="hidden" onChange={handleImportFile} />
+        </div>
       </div>
+
+      {importResult && (
+        <div className={`card p-3 mb-4 text-sm ${importResult.ok ? 'bg-green-50 border-green-200 text-green-800' : 'bg-red-50 border-red-200 text-red-800'}`}>
+          {importResult.ok
+            ? `Imported ${importResult.inserted} template${importResult.inserted === 1 ? '' : 's'}. ${importResult.skipped > 0 ? `${importResult.skipped} skipped (already exist).` : ''}`
+            : `Import failed: ${importResult.error}`}
+          <button className="ml-3 underline text-xs" onClick={() => setImportResult(null)}>Dismiss</button>
+        </div>
+      )}
 
       {error && <div className="card p-4 mb-4 bg-red-50 border-red-200 text-red-800 text-sm">{error}</div>}
 

@@ -6,60 +6,64 @@ function formatDate(s) {
   if (!s) return '—';
   const d = new Date(s.replace(' ', 'T') + (s.includes('Z') ? '' : 'Z'));
   if (isNaN(d.getTime())) return s;
-  return d.toLocaleString();
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-function StatusBadge({ label, status, onClick, active }) {
-  const colorMap = {
-    sent: 'bg-green-50 text-green-700 border-green-200 hover:border-green-400',
-    failed: 'bg-red-50 text-red-700 border-red-200 hover:border-red-400',
-    not_sent: 'bg-white text-gray-500 border-gray-200 hover:border-gray-400',
-    client_sent: 'bg-brand-50 text-brand-700 border-brand-200 hover:border-brand-400',
-  };
-  const activeMap = {
-    sent: 'bg-green-700 text-white border-green-700',
-    failed: 'bg-red-700 text-white border-red-700',
-    not_sent: 'bg-gray-900 text-white border-gray-900',
-    client_sent: 'bg-brand-600 text-white border-brand-600',
-  };
-  const base = 'inline-flex items-center text-xs font-medium px-2 py-0.5 rounded-full border cursor-default';
-  if (!status) return <span className={`${base} bg-white text-gray-300 border-gray-100`}>—</span>;
-  const key = label === 'Client' && status === 'sent' ? 'client_sent' : status;
-  return (
-    <button
-      onClick={onClick}
-      className={`inline-flex items-center text-xs font-medium px-2 py-0.5 rounded-full border transition-colors ${active ? activeMap[key] || activeMap['not_sent'] : colorMap[key] || colorMap['not_sent']}`}
-    >
-      {status === 'sent' ? 'Sent' : status === 'failed' ? 'Failed' : 'Pending'}
-    </button>
-  );
+// Determine row background + left border color based on order stage.
+// Priority: archived → failed → both sent → fulfillment sent only → client sent only → pending
+function rowStyle(o) {
+  if (o.archived_at) return { row: 'bg-gray-50 opacity-60', bar: 'border-l-4 border-gray-300' };
+  const fs = o.fulfillment_status;
+  const cs = o.client_status;
+  if (fs === 'failed' || cs === 'failed') return { row: 'bg-red-50', bar: 'border-l-4 border-red-400' };
+  if (fs === 'sent' && cs === 'sent')     return { row: 'bg-green-50', bar: 'border-l-4 border-green-400' };
+  if (fs === 'sent')                       return { row: 'bg-brand-50', bar: 'border-l-4 border-brand-400' };
+  if (cs === 'sent')                       return { row: 'bg-purple-50', bar: 'border-l-4 border-purple-300' };
+  return { row: 'bg-white', bar: 'border-l-4 border-transparent' };
 }
 
-const STATUS_FILTERS = [
-  { label: 'All', fulfillmentStatus: '', clientStatus: '' },
-  { label: 'Fulfillment pending', fulfillmentStatus: 'not_sent', clientStatus: '' },
-  { label: 'Fulfillment sent', fulfillmentStatus: 'sent', clientStatus: '' },
-  { label: 'Client pending', fulfillmentStatus: '', clientStatus: 'not_sent' },
-  { label: 'Client sent', fulfillmentStatus: '', clientStatus: 'client_sent_alias' },
+function StatusPill({ status, kind }) {
+  if (!status || status === 'not_sent') {
+    return <span className="text-gray-400 text-xs">Pending</span>;
+  }
+  if (status === 'sent') {
+    const cls = kind === 'client'
+      ? 'bg-purple-50 text-purple-700 border-purple-200'
+      : 'bg-green-50 text-green-700 border-green-200';
+    return <span className={`inline-flex items-center text-xs font-medium px-2 py-0.5 rounded-full border ${cls}`}>Sent</span>;
+  }
+  if (status === 'failed') {
+    return <span className="inline-flex items-center text-xs font-medium px-2 py-0.5 rounded-full border bg-red-50 text-red-700 border-red-200">Failed</span>;
+  }
+  return <span className="text-gray-400 text-xs">{status}</span>;
+}
+
+const STATUS_PILLS = [
+  { label: 'All', fs: '', cs: '' },
+  { label: 'Fulfillment pending', fs: 'not_sent', cs: '' },
+  { label: 'Fulfillment sent', fs: 'sent', cs: '' },
+  { label: 'Client pending', fs: '', cs: 'not_sent' },
+  { label: 'Client sent', fs: '', cs: 'sent' },
 ];
 
 export default function OrdersPage() {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   const [orders, setOrders] = useState(null);
   const [search, setSearch] = useState('');
   const [submittedSearch, setSubmittedSearch] = useState('');
   const [filters, setFilters] = useState({});
   const [error, setError] = useState('');
-
-  // Status filter pills — read initial value from URL params
   const [fulfillmentStatus, setFulfillmentStatus] = useState(searchParams.get('fulfillmentStatus') || '');
   const [clientStatus, setClientStatus] = useState(searchParams.get('clientStatus') || '');
+  const [showArchived, setShowArchived] = useState(false);
+  const [archiving, setArchiving] = useState(null);
 
   const load = useCallback(() => {
     const params = new URLSearchParams(filtersToQuery(filters));
     if (submittedSearch) params.set('search', submittedSearch);
     if (fulfillmentStatus) params.set('fulfillmentStatus', fulfillmentStatus);
     if (clientStatus) params.set('clientStatus', clientStatus);
+    if (showArchived) params.set('archived', 'true');
     const url = '/api/orders' + (params.toString() ? `?${params}` : '');
     setOrders(null);
     setError('');
@@ -67,7 +71,7 @@ export default function OrdersPage() {
       .then(r => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))
       .then(setOrders)
       .catch(e => setError(e.message));
-  }, [filters, submittedSearch, fulfillmentStatus, clientStatus]);
+  }, [filters, submittedSearch, fulfillmentStatus, clientStatus, showArchived]);
 
   useEffect(load, [load]);
 
@@ -81,7 +85,20 @@ export default function OrdersPage() {
     setClientStatus(cs);
   }
 
-  // Determine active quick-filter pill
+  async function toggleArchive(order) {
+    const id = order.matchcraft_order_id;
+    setArchiving(id);
+    try {
+      const action = order.archived_at ? 'unarchive' : 'archive';
+      await fetch(`/api/orders/${encodeURIComponent(id)}/${action}`, { method: 'PATCH' });
+      load();
+    } catch (e) {
+      alert('Failed: ' + e.message);
+    } finally {
+      setArchiving(null);
+    }
+  }
+
   const activePill =
     !fulfillmentStatus && !clientStatus ? 'All' :
     fulfillmentStatus === 'not_sent' ? 'Fulfillment pending' :
@@ -92,32 +109,27 @@ export default function OrdersPage() {
   return (
     <div className="max-w-7xl mx-auto px-6 py-8">
       <div className="flex items-center justify-between mb-4 gap-4 flex-wrap">
-        <h1 className="text-2xl font-bold text-gray-900 whitespace-nowrap">All Orders</h1>
-        <form onSubmit={onSubmitSearch} className="flex gap-2 flex-1 max-w-lg">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">All Orders</h1>
+          <p className="text-xs text-gray-500 mt-0.5">Central order database — each order appears once regardless of how many times it's been imported.</p>
+        </div>
+        <form onSubmit={onSubmitSearch} className="flex gap-2 flex-1 max-w-sm">
           <input
             className="input"
-            placeholder="Search order ID, name, account, vertical…"
+            placeholder="Search orders…"
             value={search}
             onChange={e => setSearch(e.target.value)}
           />
           <button className="btn-primary" type="submit">Search</button>
           {submittedSearch && (
-            <button type="button" className="btn-secondary" onClick={() => { setSearch(''); setSubmittedSearch(''); }}>
-              Clear
-            </button>
+            <button type="button" className="btn-secondary" onClick={() => { setSearch(''); setSubmittedSearch(''); }}>✕</button>
           )}
         </form>
       </div>
 
-      {/* Quick status filter pills */}
-      <div className="flex flex-wrap gap-2 mb-4">
-        {[
-          { label: 'All', fs: '', cs: '' },
-          { label: 'Fulfillment pending', fs: 'not_sent', cs: '' },
-          { label: 'Fulfillment sent', fs: 'sent', cs: '' },
-          { label: 'Client pending', fs: '', cs: 'not_sent' },
-          { label: 'Client sent', fs: '', cs: 'sent' },
-        ].map(p => (
+      {/* Status filter pills */}
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        {STATUS_PILLS.map(p => (
           <button
             key={p.label}
             onClick={() => setStatusFilter(p.fs, p.cs)}
@@ -130,85 +142,109 @@ export default function OrdersPage() {
             {p.label}
           </button>
         ))}
+        <div className="ml-auto">
+          <button
+            onClick={() => setShowArchived(a => !a)}
+            className={`text-xs font-medium px-3 py-1.5 rounded-full border transition-colors ${
+              showArchived
+                ? 'bg-gray-700 text-white border-gray-700'
+                : 'bg-white text-gray-500 border-gray-200 hover:border-gray-400'
+            }`}
+          >
+            {showArchived ? 'Showing archived' : 'Show archived'}
+          </button>
+        </div>
       </div>
 
       <FilterBar value={filters} onApply={setFilters} />
 
-      {error && (
-        <div className="card p-4 mb-4 bg-red-50 border-red-200 text-red-800 text-sm">
-          Failed to load orders: {error}
-        </div>
-      )}
+      {/* Color legend */}
+      <div className="flex flex-wrap gap-3 mb-4 text-xs text-gray-500">
+        <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm border-l-4 border-brand-400 bg-brand-50 inline-block"></span>Fulfillment sent</span>
+        <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm border-l-4 border-purple-300 bg-purple-50 inline-block"></span>Client sent</span>
+        <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm border-l-4 border-green-400 bg-green-50 inline-block"></span>Both sent</span>
+        <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm border-l-4 border-red-400 bg-red-50 inline-block"></span>Failed</span>
+        <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm border-l-4 border-gray-300 bg-gray-50 inline-block"></span>Archived</span>
+      </div>
 
+      {error && (
+        <div className="card p-4 mb-4 bg-red-50 border-red-200 text-red-800 text-sm">Failed to load orders: {error}</div>
+      )}
       {!orders && !error && <div className="text-gray-500 text-sm">Loading…</div>}
 
       {orders && (
         <>
-          <div className="text-xs text-gray-500 mb-3">
-            {orders.length} order{orders.length === 1 ? '' : 's'}{orders.length === 1000 ? ' (showing first 1,000)' : ''}
+          <div className="text-xs text-gray-500 mb-2">
+            {orders.length} order{orders.length === 1 ? '' : 's'}{orders.length === 1000 ? ' (first 1,000 shown)' : ''}
           </div>
-
           <div className="card overflow-hidden">
             <table className="w-full text-sm">
               <thead className="bg-brand-100 text-brand-700 text-xs font-semibold uppercase tracking-wide">
                 <tr>
-                  <th className="text-left px-3 py-3">Order ID</th>
-                  <th className="text-left px-3 py-3">Order Name</th>
+                  <th className="text-left px-3 py-3">Order</th>
                   <th className="text-left px-3 py-3">Account</th>
                   <th className="text-left px-3 py-3">Vertical</th>
-                  <th className="text-left px-3 py-3">First Activation</th>
+                  <th className="text-left px-3 py-3">Activated</th>
                   <th className="text-left px-3 py-3">First Imported</th>
                   <th className="text-left px-3 py-3">Fulfillment</th>
                   <th className="text-left px-3 py-3">Client</th>
+                  <th className="px-3 py-3 w-10"></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-brand-100">
                 {orders.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="text-center text-gray-400 py-10 text-sm">
-                      No orders found.
-                    </td>
+                    <td colSpan={8} className="text-center text-gray-400 py-12 text-sm">No orders found.</td>
                   </tr>
                 )}
-                {orders.map(o => (
-                  <tr key={o.matchcraft_order_id} className="bg-white hover:bg-brand-50">
-                    <td className="px-3 py-3 font-mono text-xs text-gray-600 whitespace-nowrap">{o.matchcraft_order_id}</td>
-                    <td className="px-3 py-3 font-medium text-gray-900">{o.name || '—'}</td>
-                    <td className="px-3 py-3 text-gray-700">
-                      <div>{o.account_name || '—'}</div>
-                      {o.account_id && <div className="text-xs text-gray-400 font-mono">#{o.account_id}</div>}
-                    </td>
-                    <td className="px-3 py-3">
-                      {o.business_vertical ? (
-                        <span className="inline-flex items-center text-xs font-medium px-2 py-0.5 rounded-full bg-brand-100 text-brand-700">
-                          {o.business_vertical}
-                        </span>
-                      ) : <span className="text-gray-400">—</span>}
-                    </td>
-                    <td className="px-3 py-3 text-gray-600 text-xs whitespace-nowrap">{o.first_activation_date || '—'}</td>
-                    <td className="px-3 py-3 text-gray-600 text-xs whitespace-nowrap">{formatDate(o.first_imported_at || o.imported_at)}</td>
-                    <td className="px-3 py-3">
-                      <StatusBadge
-                        label="Fulfillment"
-                        status={o.fulfillment_status || 'not_sent'}
-                        active={false}
-                      />
-                      {o.fulfillment_sent_at && (
-                        <div className="text-xs text-gray-400 mt-0.5">{formatDate(o.fulfillment_sent_at)}</div>
-                      )}
-                    </td>
-                    <td className="px-3 py-3">
-                      <StatusBadge
-                        label="Client"
-                        status={o.client_status || 'not_sent'}
-                        active={false}
-                      />
-                      {o.client_sent_at && (
-                        <div className="text-xs text-gray-400 mt-0.5">{formatDate(o.client_sent_at)}</div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {orders.map(o => {
+                  const { row, bar } = rowStyle(o);
+                  return (
+                    <tr key={o.matchcraft_order_id} className={`${row} ${bar} transition-colors`}>
+                      <td className="px-3 py-3">
+                        <div className="font-medium text-gray-900 text-sm">{o.name || '—'}</div>
+                        <div className="font-mono text-xs text-gray-400">{o.matchcraft_order_id}</div>
+                      </td>
+                      <td className="px-3 py-3 text-gray-700">
+                        <div className="text-sm">{o.account_name || '—'}</div>
+                        {o.account_id && <div className="text-xs text-gray-400 font-mono">#{o.account_id}</div>}
+                      </td>
+                      <td className="px-3 py-3">
+                        {o.business_vertical
+                          ? <span className="inline-flex items-center text-xs font-medium px-2 py-0.5 rounded-full bg-brand-100 text-brand-700">{o.business_vertical}</span>
+                          : <span className="text-gray-400 text-xs">—</span>}
+                      </td>
+                      <td className="px-3 py-3 text-gray-600 text-xs whitespace-nowrap">{o.first_activation_date || '—'}</td>
+                      <td className="px-3 py-3 text-gray-500 text-xs whitespace-nowrap">{formatDate(o.first_imported_at || o.imported_at)}</td>
+                      <td className="px-3 py-3">
+                        <StatusPill status={o.fulfillment_status || 'not_sent'} kind="fulfillment" />
+                        {o.fulfillment_sent_at && <div className="text-xs text-gray-400 mt-0.5">{formatDate(o.fulfillment_sent_at)}</div>}
+                      </td>
+                      <td className="px-3 py-3">
+                        <StatusPill status={o.client_status || 'not_sent'} kind="client" />
+                        {o.client_sent_at && <div className="text-xs text-gray-400 mt-0.5">{formatDate(o.client_sent_at)}</div>}
+                      </td>
+                      <td className="px-3 py-3 text-right">
+                        <button
+                          onClick={() => toggleArchive(o)}
+                          disabled={archiving === o.matchcraft_order_id}
+                          title={o.archived_at ? 'Unarchive' : 'Archive'}
+                          className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors"
+                        >
+                          {o.archived_at ? (
+                            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5m6 4.125l2.25 2.25m0 0l2.25-2.25M12 13.875V7.5m-9-3h18M3.375 4.5h17.25" />
+                            </svg>
+                          ) : (
+                            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5m8.25 3v6.75m0 0l-3-3m3 3l3-3M3.375 4.5h17.25" />
+                            </svg>
+                          )}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

@@ -61,6 +61,10 @@ router.post('/', (req, res) => {
         last_seen_at = CURRENT_TIMESTAMP
     `);
 
+    const linkStmt = db.prepare(`
+      INSERT OR IGNORE INTO import_orders (import_id, matchcraft_order_id) VALUES (?, ?)
+    `);
+
     let inserted = 0;
     let updated = 0;
     const existsStmt = db.prepare('SELECT 1 FROM orders WHERE matchcraft_order_id = ?');
@@ -71,6 +75,7 @@ router.post('/', (req, res) => {
         o.vertical, o.firstActivationDate,
         importId
       );
+      linkStmt.run(importId, o.id);
       if (existed) updated++; else inserted++;
     }
 
@@ -132,14 +137,16 @@ router.get('/:id', (req, res) => {
   if (!batch) return res.status(404).json({ error: 'Import not found' });
 
   const orders = db.prepare(`
-    SELECT matchcraft_order_id, name, account_id, account_name,
-           business_vertical, first_activation_date,
-           last_import_id, first_imported_at, last_seen_at,
-           fulfillment_status, fulfillment_sent_at,
-           client_status, client_sent_at
-    FROM orders
-    WHERE last_import_id = ?
-    ORDER BY account_name ASC, name ASC
+    SELECT o.matchcraft_order_id, o.name, o.account_id, o.account_name,
+           o.business_vertical, o.first_activation_date,
+           o.last_import_id, o.first_imported_at, o.last_seen_at,
+           o.fulfillment_status, o.fulfillment_sent_at,
+           o.client_status, o.client_sent_at,
+           o.archived_at
+    FROM orders o
+    JOIN import_orders io ON io.matchcraft_order_id = o.matchcraft_order_id
+    WHERE io.import_id = ?
+    ORDER BY o.account_name ASC, o.name ASC
   `).all(id);
 
   res.json({ ...batch, orders });
@@ -353,19 +360,21 @@ router.post('/:id/send', (req, res) => {
   if (selectedIds && selectedIds.length > 0) {
     const placeholders = selectedIds.map(() => '?').join(',');
     orders = db.prepare(`
-      SELECT matchcraft_order_id, name, account_id, account_name,
-             business_vertical, first_activation_date
-      FROM orders
-      WHERE last_import_id = ? AND matchcraft_order_id IN (${placeholders})
-      ORDER BY account_name ASC, name ASC
+      SELECT o.matchcraft_order_id, o.name, o.account_id, o.account_name,
+             o.business_vertical, o.first_activation_date
+      FROM orders o
+      JOIN import_orders io ON io.matchcraft_order_id = o.matchcraft_order_id
+      WHERE io.import_id = ? AND o.matchcraft_order_id IN (${placeholders})
+      ORDER BY o.account_name ASC, o.name ASC
     `).all(importId, ...selectedIds);
   } else {
     orders = db.prepare(`
-      SELECT matchcraft_order_id, name, account_id, account_name,
-             business_vertical, first_activation_date
-      FROM orders
-      WHERE last_import_id = ?
-      ORDER BY account_name ASC, name ASC
+      SELECT o.matchcraft_order_id, o.name, o.account_id, o.account_name,
+             o.business_vertical, o.first_activation_date
+      FROM orders o
+      JOIN import_orders io ON io.matchcraft_order_id = o.matchcraft_order_id
+      WHERE io.import_id = ?
+      ORDER BY o.account_name ASC, o.name ASC
     `).all(importId);
   }
 

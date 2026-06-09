@@ -6,6 +6,10 @@ services:
     environment:
       - SERVER_PORT=3002
       - NODE_ENV=production
+      # Persist Apps Script settings across fresh DB files.
+      # Fill these in once — they seed the DB on first startup if empty.
+      - APPS_SCRIPT_URL=
+      - APPS_SCRIPT_SECRET=
     volumes:
       - ./advance.db:/app/advance.db
     command: npm run server

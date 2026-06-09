@@ -45,9 +45,24 @@ db.exec(`
     fulfillment_status TEXT,
     fulfillment_sent_at DATETIME,
     client_status TEXT,
-    client_sent_at DATETIME
+    client_sent_at DATETIME,
+    archived_at DATETIME
   );
 `);
+
+// Junction table: tracks which orders appeared in each import scrape.
+// This decouples "which import contained this order" from the current
+// last_import_id pointer, so Import Detail always shows its original orders
+// even after those orders get re-imported into a later batch.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS import_orders (
+    import_id INTEGER NOT NULL REFERENCES imports(id) ON DELETE CASCADE,
+    matchcraft_order_id TEXT NOT NULL REFERENCES orders(matchcraft_order_id) ON DELETE CASCADE,
+    PRIMARY KEY (import_id, matchcraft_order_id)
+  );
+`);
+db.exec(`CREATE INDEX IF NOT EXISTS idx_import_orders_import ON import_orders(import_id)`);
+db.exec(`CREATE INDEX IF NOT EXISTS idx_import_orders_order ON import_orders(matchcraft_order_id)`);
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS templates (
@@ -112,6 +127,7 @@ try {
   ensureColumn('orders', 'fulfillment_sent_at', 'DATETIME');
   ensureColumn('orders', 'client_status', 'TEXT');
   ensureColumn('orders', 'client_sent_at', 'DATETIME');
+  ensureColumn('orders', 'archived_at', 'DATETIME');
   ensureColumn('imports', 'orphan_count', 'INTEGER DEFAULT 0');
   ensureColumn('imports', 'send_status', 'TEXT');
   ensureColumn('imports', 'last_sent_at', 'DATETIME');
@@ -186,6 +202,31 @@ try {
   }
 } catch (e) {
   console.error('default template seed warning (non-fatal):', e.message);
+}
+
+// Seed Apps Script settings from environment variables if the DB row is empty.
+// This lets you persist the URL + secret across fresh DB files by setting
+// APPS_SCRIPT_URL and APPS_SCRIPT_SECRET in docker-compose.yml (or a .env file).
+try {
+  const envUrl    = process.env.APPS_SCRIPT_URL    || '';
+  const envSecret = process.env.APPS_SCRIPT_SECRET || '';
+  if (envUrl || envSecret) {
+    const row = db.prepare('SELECT apps_script_url, apps_script_secret FROM settings WHERE id = 1').get();
+    const needsUrl    = envUrl    && !row.apps_script_url;
+    const needsSecret = envSecret && !row.apps_script_secret;
+    if (needsUrl || needsSecret) {
+      db.prepare(`
+        UPDATE settings SET
+          apps_script_url    = COALESCE(CASE WHEN ? != '' AND apps_script_url IS NULL    THEN ? ELSE apps_script_url    END, apps_script_url),
+          apps_script_secret = COALESCE(CASE WHEN ? != '' AND apps_script_secret IS NULL THEN ? ELSE apps_script_secret END, apps_script_secret),
+          updated_at = CURRENT_TIMESTAMP
+        WHERE id = 1
+      `).run(envUrl, envUrl, envSecret, envSecret);
+      console.log('Apps Script settings seeded from environment variables.');
+    }
+  }
+} catch (e) {
+  console.error('env-var settings seed warning (non-fatal):', e.message);
 }
 
 module.exports = db;

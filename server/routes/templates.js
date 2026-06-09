@@ -41,6 +41,73 @@ router.get('/', (req, res) => {
   res.json(rows.map(rowToApi));
 });
 
+// ── Export / Import (must be before /:id to avoid param collision) ────────────
+
+router.get('/export.json', (req, res) => {
+  const kind = (req.query.kind || '').toString();
+  let sql = `SELECT id, name, kind, subject, body, recipients_json, vertical_routing_json, is_default FROM templates`;
+  const params = [];
+  if (VALID_KINDS.has(kind)) { sql += ' WHERE kind = ?'; params.push(kind); }
+  sql += ' ORDER BY kind ASC, is_default DESC, name ASC';
+  const rows = db.prepare(sql).all(...params);
+  const exportData = {
+    exported_at: new Date().toISOString(),
+    version: 1,
+    templates: rows.map(r => ({
+      name: r.name,
+      kind: r.kind || 'fulfillment',
+      subject: r.subject,
+      body: r.body,
+      recipients: JSON.parse(r.recipients_json || '[]'),
+      vertical_routing: r.vertical_routing_json ? JSON.parse(r.vertical_routing_json) : null,
+      is_default: !!r.is_default,
+    })),
+  };
+  res.setHeader('Content-Type', 'application/json');
+  res.setHeader('Content-Disposition', `attachment; filename="templates-export-${new Date().toISOString().slice(0,10)}.json"`);
+  res.json(exportData);
+});
+
+router.post('/import.json', (req, res) => {
+  const mode = (req.body && req.body.mode) || 'merge';
+  const templates = req.body && req.body.templates;
+  if (!Array.isArray(templates) || templates.length === 0) {
+    return res.status(400).json({ error: 'body.templates must be a non-empty array' });
+  }
+  try {
+    const results = db.transaction(() => {
+      const inserted = [];
+      const skipped = [];
+      const kindsInImport = new Set(templates.map(t => t.kind || 'fulfillment').filter(k => VALID_KINDS.has(k)));
+      if (mode === 'replace') {
+        for (const k of kindsInImport) db.prepare('DELETE FROM templates WHERE kind = ?').run(k);
+      }
+      for (const t of templates) {
+        const kind = VALID_KINDS.has(t.kind) ? t.kind : 'fulfillment';
+        const name = String(t.name || '').trim();
+        if (!name) { skipped.push({ name, reason: 'missing name' }); continue; }
+        if (mode === 'merge') {
+          const exists = db.prepare('SELECT id FROM templates WHERE name = ? AND kind = ?').get(name, kind);
+          if (exists) { skipped.push({ name, reason: 'already exists' }); continue; }
+        }
+        const subject = String(t.subject || '').trim();
+        const body = String(t.body || '');
+        const recipientsJson = JSON.stringify(Array.isArray(t.recipients) ? t.recipients : []);
+        const routingJson = t.vertical_routing ? JSON.stringify(t.vertical_routing) : null;
+        db.prepare(`INSERT INTO templates (name, kind, subject, body, recipients_json, vertical_routing_json, is_default) VALUES (?, ?, ?, ?, ?, ?, 0)`)
+          .run(name, kind, subject, body, recipientsJson, routingJson);
+        inserted.push(name);
+      }
+      return { inserted, skipped };
+    })();
+    res.json({ ok: true, inserted: results.inserted.length, skipped: results.skipped.length, details: results });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+
 router.get('/:id', (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (!Number.isFinite(id)) return res.status(400).json({ error: 'Invalid id' });

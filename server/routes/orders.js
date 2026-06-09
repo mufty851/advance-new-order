@@ -76,6 +76,12 @@ router.get('/', (req, res) => {
     where.push('o.last_import_id = ?');
     params.push(parseInt(req.query.importId, 10));
   }
+  // archived: 'true' = only archived, 'false' or missing = only active (default)
+  if (req.query.archived === 'true') {
+    where.push('o.archived_at IS NOT NULL');
+  } else {
+    where.push('o.archived_at IS NULL');
+  }
   if (req.query.importedAfter) {
     where.push('i.imported_at >= ?');
     params.push(String(req.query.importedAfter));
@@ -108,6 +114,7 @@ router.get('/', (req, res) => {
     SELECT o.matchcraft_order_id, o.name, o.account_id, o.account_name,
            o.business_vertical, o.first_activation_date,
            o.last_import_id, o.first_imported_at, o.last_seen_at,
+           o.archived_at,
            i.imported_at,
            ${STATUS_SELECT}
     FROM orders o
@@ -122,6 +129,28 @@ router.get('/', (req, res) => {
     res.json(rows);
   } catch (e) {
     console.error('GET /api/orders error:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.patch('/:id/archive', (req, res) => {
+  const id = String(req.params.id);
+  try {
+    const r = db.prepare(`UPDATE orders SET archived_at = CURRENT_TIMESTAMP WHERE matchcraft_order_id = ? AND archived_at IS NULL`).run(id);
+    if (r.changes === 0) return res.status(404).json({ error: 'Not found or already archived' });
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.patch('/:id/unarchive', (req, res) => {
+  const id = String(req.params.id);
+  try {
+    const r = db.prepare(`UPDATE orders SET archived_at = NULL WHERE matchcraft_order_id = ?`).run(id);
+    if (r.changes === 0) return res.status(404).json({ error: 'Not found' });
+    res.json({ ok: true });
+  } catch (e) {
     res.status(500).json({ error: e.message });
   }
 });

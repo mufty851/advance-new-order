@@ -134,7 +134,8 @@ export default function ImportDetailPage() {
   const clientTemplates = templates.filter(t => t.kind === 'client');
 
   function openSendModal(kind) {
-    const ids = someSelected ? Array.from(selected) : filteredOrders.map(o => o.matchcraft_order_id);
+    if (!someSelected) return;
+    const ids = Array.from(selected);
     setSendModal({ orderIds: ids, count: ids.length, kind });
   }
 
@@ -250,19 +251,19 @@ export default function ImportDetailPage() {
               )}
               <button
                 className="btn-secondary whitespace-nowrap"
-                disabled={filteredOrders.length === 0 || fulfillmentTemplates.length === 0}
-                title={fulfillmentTemplates.length === 0 ? 'No fulfillment template configured' : ''}
+                disabled={!someSelected || fulfillmentTemplates.length === 0}
+                title={!someSelected ? 'Select orders to send' : fulfillmentTemplates.length === 0 ? 'No fulfillment template configured' : ''}
                 onClick={() => openSendModal('fulfillment')}
               >
-                {someSelected ? `Send ${selected.size} to Fulfillment` : 'Send all to Fulfillment'}
+                Send {someSelected ? selected.size : 0} to Fulfillment
               </button>
               <button
                 className="btn-primary whitespace-nowrap"
-                disabled={filteredOrders.length === 0 || clientTemplates.length === 0}
-                title={clientTemplates.length === 0 ? 'No client template configured' : ''}
+                disabled={!someSelected || clientTemplates.length === 0}
+                title={!someSelected ? 'Select orders to send' : clientTemplates.length === 0 ? 'No client template configured' : ''}
                 onClick={() => openSendModal('client')}
               >
-                {someSelected ? `Send ${selected.size} to Client` : 'Send all to Client'}
+                Send {someSelected ? selected.size : 0} to Client
               </button>
             </div>
           </div>
@@ -298,10 +299,26 @@ export default function ImportDetailPage() {
                     </td>
                   </tr>
                 )}
-                {filteredOrders.map(o => (
+                {filteredOrders.map(o => {
+                  const fs = o.fulfillment_status, cs = o.client_status;
+                  const rowBg = selected.has(o.matchcraft_order_id)
+                    ? 'bg-brand-100'
+                    : o.archived_at ? 'bg-gray-50 opacity-60'
+                    : (fs === 'failed' || cs === 'failed') ? 'bg-red-50'
+                    : (fs === 'sent' && cs === 'sent') ? 'bg-green-50'
+                    : fs === 'sent' ? 'bg-brand-50'
+                    : cs === 'sent' ? 'bg-purple-50'
+                    : 'bg-white';
+                  const leftBar = o.archived_at ? 'border-l-4 border-gray-300'
+                    : (fs === 'failed' || cs === 'failed') ? 'border-l-4 border-red-400'
+                    : (fs === 'sent' && cs === 'sent') ? 'border-l-4 border-green-400'
+                    : fs === 'sent' ? 'border-l-4 border-brand-400'
+                    : cs === 'sent' ? 'border-l-4 border-purple-300'
+                    : 'border-l-4 border-transparent';
+                  return (
                   <tr
                     key={o.matchcraft_order_id}
-                    className={`hover:bg-brand-50 cursor-pointer ${selected.has(o.matchcraft_order_id) ? 'bg-brand-50' : 'bg-white'}`}
+                    className={`cursor-pointer ${rowBg} ${leftBar} transition-colors`}
                     onClick={() => toggleOne(o.matchcraft_order_id)}
                   >
                     <td className="px-3 py-3" onClick={e => e.stopPropagation()}>
@@ -340,7 +357,8 @@ export default function ImportDetailPage() {
                       )}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
