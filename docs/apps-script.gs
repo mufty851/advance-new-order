@@ -8,8 +8,8 @@
 //      - Type:        Web app
 //      - Execute as:  Me
 //      - Who has access: Anyone
-//    Approve the OAuth scopes when prompted (this script needs to send email
-//    on your behalf via MailApp).
+//    Approve the OAuth scopes when prompted (this script needs Gmail access
+//    to send email from the clientsupport@matchcraft.com alias).
 // 5. Copy the resulting deployment URL and paste it into Settings → Apps Script
 //    Web App URL. Save.
 // 6. Click "Test connection" in Settings to confirm a real email arrives.
@@ -42,30 +42,7 @@ function doPost(e) {
         .setMimeType(ContentService.MimeType.JSON);
     }
 
-    var opts = {
-      to: (body.recipients || []).join(','),
-      subject: body.subject,
-      body: body.body,
-      name: 'Client Support',
-      replyTo: 'clientsupport@matchcraft.com',
-    };
-    // Send from the alias connected to this Google account.
-    // The alias "Client Support <clientsupport@matchcraft.com>" must already
-    // exist in Gmail Settings → Accounts. GmailApp.sendEmail supports `from`
-    // only for aliases; MailApp does not, so we switch to GmailApp here.
-    var useAlias = false;
-    try {
-      var aliases = GmailApp.getAliases();
-      for (var i = 0; i < aliases.length; i++) {
-        if (aliases[i].indexOf('clientsupport@matchcraft.com') !== -1) {
-          useAlias = true;
-          break;
-        }
-      }
-    } catch (_) {}
-    if (useAlias) {
-      opts.from = 'clientsupport@matchcraft.com';
-    }
+    var ALIAS = 'clientsupport@matchcraft.com';
 
     // Build attachments list.
     // Supports both a single `attachment` object and a `attachments` array.
@@ -88,17 +65,17 @@ function doPost(e) {
       }
     }
 
-    if (useAlias) {
-      GmailApp.sendEmail(opts.to, opts.subject, opts.body, {
-        from: opts.from,
-        name: opts.name,
-        replyTo: opts.replyTo,
+    GmailApp.sendEmail(
+      (body.recipients || []).join(','),
+      body.subject,
+      body.body,
+      {
+        from: ALIAS,
+        name: 'Client Support',
+        replyTo: ALIAS,
         attachments: attachmentBlobs,
-      });
-    } else {
-      opts.attachments = attachmentBlobs;
-      MailApp.sendEmail(opts);
-    }
+      }
+    );
 
     return ContentService
       .createTextOutput(JSON.stringify({ ok: true }))
