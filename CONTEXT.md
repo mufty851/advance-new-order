@@ -112,7 +112,7 @@ docker-compose down             # Stop
 -- App config (single row, id always = 1)
 CREATE TABLE settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
-  import_token TEXT,                 -- legacy, unused (was Phase 1 extension auth)
+  import_token TEXT,                 -- legacy, unused
   apps_script_url TEXT,              -- web app URL from script.google.com
   apps_script_secret TEXT,           -- shared secret with the deployed script
   updated_at DATETIME
@@ -121,68 +121,91 @@ CREATE TABLE settings (
 -- One row per push from the Chrome extension
 CREATE TABLE imports (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  source_url TEXT,                   -- Superadmin URL the extension was on
+  source_url TEXT,
   scraped_at DATETIME,
   imported_at DATETIME,
   order_count INTEGER NOT NULL,
-  orphan_count INTEGER DEFAULT 0,    -- orders that lacked parent account context
-  send_status TEXT,                  -- null | 'all_sent' | 'partial' | 'failed'
+  orphan_count INTEGER DEFAULT 0,
+  send_status TEXT,                  -- null | 'all_sent' | 'partial' | 'failed' (fulfillment)
   last_sent_at DATETIME,
   sent_count INTEGER DEFAULT 0,
-  failed_count INTEGER DEFAULT 0
+  failed_count INTEGER DEFAULT 0,
+  client_send_status TEXT,           -- same enum for client sends
+  client_sent_count INTEGER DEFAULT 0,
+  client_failed_count INTEGER DEFAULT 0
 );
 
--- Orders, upserted by matchcraft_order_id. Wiped on Clear All Imports.
+-- Junction table: which orders appeared in each import scrape.
+-- Decouples Import Detail view from last_import_id pointer so re-imported
+-- orders always appear in their original batch.
+CREATE TABLE import_orders (
+  import_id INTEGER NOT NULL REFERENCES imports(id) ON DELETE CASCADE,
+  matchcraft_order_id TEXT NOT NULL,
+  PRIMARY KEY (import_id, matchcraft_order_id)
+);
+
+-- Orders: central deduplicated database. Upserted by matchcraft_order_id.
+-- first_imported_at is set once on insert and never overwritten.
+-- Wiped on Clear All Imports (sends audit log is preserved).
 CREATE TABLE orders (
   matchcraft_order_id TEXT PRIMARY KEY,
   name TEXT,
   account_id TEXT,
   account_name TEXT,
-  business_vertical TEXT,            -- "Vertical" column in Superadmin (e.g. Home & Garden)
-  first_activation_date TEXT,        -- "First Activation Date" column (text, e.g. "05/09/2026")
+  business_vertical TEXT,
+  first_activation_date TEXT,
   last_import_id INTEGER,
-  last_seen_at DATETIME
+  first_imported_at DATETIME,        -- when this order first entered the system
+  last_seen_at DATETIME,             -- most recent import that contained this order
+  fulfillment_status TEXT,           -- null | 'sent' | 'failed'
+  fulfillment_sent_at DATETIME,
+  client_status TEXT,                -- null | 'sent' | 'failed'
+  client_sent_at DATETIME,
+  archived_at DATETIME               -- set when archived; null = active
 );
 
--- Email templates
+-- Email templates (two kinds)
 CREATE TABLE templates (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
-  subject TEXT NOT NULL,             -- supports {{orderId}} {{orderName}} etc.
-  body TEXT NOT NULL,                -- plain text, supports placeholders
-  recipients_json TEXT NOT NULL,     -- JSON array of email addresses, fixed per template
-  is_default INTEGER DEFAULT 0,      -- exactly one row should have this set
+  kind TEXT DEFAULT 'fulfillment',   -- 'fulfillment' | 'client'
+  subject TEXT NOT NULL,
+  body TEXT NOT NULL,
+  recipients_json TEXT NOT NULL,     -- JSON array; used by fulfillment templates
+  vertical_routing_json TEXT,        -- JSON object; used by client templates (per-vertical routing)
+  is_default INTEGER DEFAULT 0,
   created_at DATETIME,
   updated_at DATETIME
 );
 
--- Send audit log. Self-contained: snapshots ALL details at send time.
--- Survives Clear All Imports. This is the load-bearing invariant for audit.
+-- Send audit log. Self-contained snapshots survive Clear All Imports.
 CREATE TABLE sends (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  matchcraft_order_id TEXT NOT NULL, -- snapshot
-  order_name TEXT,                   -- snapshot
-  account_id TEXT,                   -- snapshot
-  account_name TEXT,                 -- snapshot
-  business_vertical TEXT,            -- snapshot
-  first_activation_date TEXT,        -- snapshot
-  template_id INTEGER,               -- soft ref, may go null if template deleted
-  template_name TEXT,                -- snapshot
-  recipients TEXT,                   -- comma-joined snapshot
-  subject TEXT,                      -- rendered subject (post placeholder substitution)
-  body TEXT,                         -- rendered body
+  matchcraft_order_id TEXT NOT NULL,
+  order_name TEXT,
+  account_id TEXT,
+  account_name TEXT,
+  business_vertical TEXT,
+  first_activation_date TEXT,
+  template_id INTEGER,
+  template_name TEXT,
+  recipients TEXT,
+  subject TEXT,
+  body TEXT,
   status TEXT NOT NULL,              -- 'sent' | 'failed'
-  apps_script_response TEXT,         -- raw JSON or error string
+  apps_script_response TEXT,
   sent_at DATETIME,
   created_at DATETIME,
-  source_import_id INTEGER           -- soft ref to imports.id; survives import being cleared
+  source_import_id INTEGER,
+  kind TEXT DEFAULT 'fulfillment',   -- 'fulfillment' | 'client'
+  attachment_name TEXT,
+  attachment_size INTEGER,
+  attachment_mime TEXT,
+  vertical_used TEXT
 );
-CREATE INDEX idx_sends_order_id ON sends(matchcraft_order_id);
-CREATE INDEX idx_sends_source_import ON sends(source_import_id);
-CREATE INDEX idx_sends_status ON sends(status);
 ```
 
-**Migration policy:** `ensureColumn(table, col, type)` helper at the bottom of `db.js` adds new columns idempotently on startup. Default Fulfillment template is seeded on first run only (when `templates` is empty).
+**Migration policy:** `ensureColumn(table, col, type)` helper in `db.js` adds columns idempotently on startup. Two default templates (Fulfillment + Client Recommendation) are seeded on first run only. Apps Script URL/secret can also be seeded from `APPS_SCRIPT_URL` / `APPS_SCRIPT_SECRET` env vars in `docker-compose.yml` — set them once to survive any DB reset.
 
 ---
 
@@ -216,14 +239,25 @@ CREATE INDEX idx_sends_status ON sends(status);
 ### Backend Routes
 
 **`/api/imports`**
-- `POST /` — extension push. Upsert orders by `matchcraft_order_id`.
+- `POST /` — extension push. Upsert orders by `matchcraft_order_id`; writes junction rows to `import_orders`.
 - `GET /` — list batches (newest first).
-- `GET /:id` — batch + its orders.
+- `GET /:id` — batch + its orders (via `import_orders` junction, not `last_import_id`).
 - `GET /:id/export.csv` — per-batch CSV (UTF-8 BOM, RFC-4180 escaping).
 - `DELETE /` — clear imports + orders. **Preserves sends.** Resets autoincrement counters.
-- `POST /:id/send {templateId}` — start bulk send job. Returns `{jobId, total}`.
+- `POST /:id/send {templateId, orderIds?}` — start bulk send job. `orderIds` is an optional array for selective send. Returns `{jobId, total}`.
 - `GET /:id/send/status/:jobId` — poll progress: `{sent, failed, total, done, errors[]}`.
-- `POST /:id/send/retry` — retry only failed sends from this import. Uses snapshot data from prior `sends` rows.
+- `POST /:id/send/retry` — retry only failed sends from this import.
+
+**`/api/orders`**
+- `GET /` — all orders with filters: `search`, `vertical`, `fulfillmentStatus`, `clientStatus`, `importId`, `importedAfter/Before`, `firstActivationAfter/Before`, `archived` (`true` = archived only, default = active only).
+- `GET /verticals` — distinct business vertical values.
+- `PATCH /:id/archive` — set `archived_at`.
+- `PATCH /:id/unarchive` — clear `archived_at`.
+
+**`/api/templates`**
+- Standard CRUD + `POST /:id/default` + `POST /:id/preview`.
+- `GET /export.json` — download all templates as JSON file.
+- `POST /import.json {templates, mode}` — import from JSON. `mode=merge` (default) skips duplicates by name+kind; `mode=replace` clears the imported kinds first.
 
 **Bulk send mechanics (`imports.js`):**
 - In-memory `Map<jobId, jobState>` — single-process app, no Redis.
@@ -254,26 +288,16 @@ Six placeholders: `{{orderId}}`, `{{orderName}}`, `{{accountId}}`, `{{accountNam
 
 ### Apps Script (one-time deploy)
 
-```js
-const SECRET = '<generated-by-app>';
+Full source is in `docs/apps-script.gs`. Key points:
 
-function doPost(e) {
-  const body = JSON.parse(e.postData.contents);
-  if (body.secret !== SECRET) {
-    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'unauthorized' }))
-      .setMimeType(ContentService.MimeType.JSON);
-  }
-  MailApp.sendEmail({
-    to: (body.recipients || []).join(','),
-    subject: body.subject,
-    body: body.body,
-  });
-  return ContentService.createTextOutput(JSON.stringify({ ok: true }))
-    .setMimeType(ContentService.MimeType.JSON);
-}
-```
+- Sends from alias **Client Support <clientsupport@matchcraft.com>** via `GmailApp.sendEmail` with `from:` set.
+- Alias must exist in Gmail → Settings → Accounts → "Send mail as" on the deploying account.
+- Supports single attachment (`body.attachment`) and multiple attachments (`body.attachments[]`). Each: `{ base64, name, mime }`.
+- Secret validated on every request.
 
-Deploy: New deployment → Web app → Execute as: Me → Who has access: **Anyone**. Approve OAuth (MailApp scope).
+Deploy: New deployment → Web app → Execute as: Me → Who has access: **Anyone**. Approve OAuth (**Gmail** scope — not just MailApp).
+
+**Important:** Always use Deploy → **New deployment**. Editing existing deployments can leave stale access settings.
 
 **Quotas:** Workspace Gmail 1500/day, Free Gmail 100/day. Surfaced in the Settings card.
 
@@ -289,7 +313,7 @@ This is documented in the in-app Settings setup steps.
 
 ### React UI
 
-**Nav:** `Imports · Orders · Sent · Templates · Extension · Settings` — six tabs.
+**Nav:** `Imports · All Orders · Email Log · Settings` — four tabs. Templates and Extension are nested under Settings sub-tabs.
 
 **Send-status badges (HomePage):** computed from `imports.send_status`:
 - `null` → `—`
@@ -402,44 +426,62 @@ services:
 - Templates CRUD with live preview, default template marker
 - Apps Script onboarding wizard in Settings (Generate secret, copy script, Test connection)
 - Bulk send via Apps Script with in-memory job tracker, serial pacing, retry-failed
-- Send-status badge on Imports list (✓ Sent / ⚠ Partial / ✗ Failed)
+- Send-status badge on Imports list
 - Sent Emails page with full audit log + status filter + search + CSV export
 - Audit log persists across Clear all imports (snapshot columns on `sends`)
 - **Verified end-to-end with real Apps Script** — test email confirmed delivery
 
+### v1.1 — DONE ✅
+
+- Email sender alias: all emails sent from **Client Support <clientsupport@matchcraft.com>** via `GmailApp.sendEmail` with `from:` set (alias must be configured in Gmail → Settings → Accounts)
+- Per-order status tracking: `fulfillment_status`, `fulfillment_sent_at`, `client_status`, `client_sent_at` columns on `orders`; `first_imported_at` preserved across re-imports
+- Selective send: Import Detail has checkboxes; send only selected orders to Fulfillment or Client
+- Redesigned Import Detail: status filter pills, per-row status columns, first_imported_at column, separate send buttons per kind
+- Unified All Orders view with status filter pills replacing three separate tabs
+- Nav consolidated: 6 tabs → 4 (Imports · All Orders · Email Log · Settings)
+- Multiple email attachments supported in Apps Script
+
+### v1.2 — DONE ✅
+
+- **Send buttons require selection** — disabled until orders are checked; no accidental "send all"
+- **`import_orders` junction table** — Import Detail queries via junction so re-imported orders always show in their original batch; All Orders is the deduplicated central view
+- **Color-coded rows** — left border + tint by stage: teal = fulfillment sent, purple = client sent, green = both, red = failed, gray/dimmed = archived
+- **Archive / unarchive** — per-order archive action; archived orders hidden by default, toggle to show; status preserved
+- **Modern FilterBar** — collapsed with active-count badge, expands with side-by-side date range inputs, active chips shown inline
+- **Template import/export** — Export all templates as JSON; import JSON with merge or replace mode
+- **Settings persistence** — `APPS_SCRIPT_URL` + `APPS_SCRIPT_SECRET` env vars in `docker-compose.yml` seed the DB on first startup; survive any DB reset or fresh clone
+
 ### What's Live and Confirmed Working
 
-- Settings → Apps Script setup (Generate secret + copy-paste script + Test connection)
-- Real bulk send → Apps Script → Gmail delivery
-- Sent Emails audit log preserved through Clear All
+- Email alias: **Client Support <clientsupport@matchcraft.com>** confirmed as sender
+- Selective send to Fulfillment and Client with per-order status tracking
+- Archive/unarchive, color coding, template import/export
+- Settings seeded from env vars on fresh DB
 
 ### What's Not Tested Yet
 
-- A real bulk-send run on a production-sized batch (e.g. 200+ orders) — only mocked tests so far at scale
-- The 1500/day Workspace Gmail quota — would only matter at unusual volumes
+- Production-scale bulk send (200+ orders) — only small batches tested
+- The 1500/day Workspace Gmail quota — only matters at high volume
 
 ---
 
 ## Known Issues / Tech Debt
 
-1. **`settings.import_token` column is dead** — left in DB schema but never read or written. Harmless. Will linger.
-2. **No HTML email body support** — plain text only. Can be added in Phase 3 if needed.
-3. **No per-send recipient override** — recipients are fixed per template. To send to a different address, create a new template.
-4. **Bulk send is on Import Detail only** — no per-row send from the Imports list. Intentional (forces you to view orders before firing N emails).
-5. **No webhook from Apps Script back** — we trust Apps Script's `{ok: true}` response. If Gmail bounces later, we won't know in our DB.
-6. **Apps Script deployments quirk** — see "Stale-Deploy Gotcha" above.
+1. **`settings.import_token` column is dead** — never read or written. Harmless.
+2. **No HTML email body support** — plain text only.
+3. **No per-send recipient override** — recipients fixed per template; create a new template to change.
+4. **No webhook from Apps Script back** — trust `{ok: true}` response; Gmail bounces not tracked.
+5. **Apps Script stale-deploy gotcha** — always use Deploy → New deployment, never edit existing. See Settings setup steps in-app.
+6. **`import_orders` not backfilled** — existing imports before v1.2 have no junction rows. Import Detail for those old batches will show 0 orders. A one-time migration script can fix this if needed.
 
 ---
 
 ## What To Do Next
 
-Priority order:
-
-1. **First real production-scale bulk send** — pick an import with 50-200 orders, run Send to Fulfillment, watch the Sent page populate, audit a few delivered emails.
-2. **Add real fulfillment recipient(s)** to the seeded Fulfillment template (currently empty).
-3. **Document the Apps Script deploy** somewhere shareable (the in-app setup steps cover it but a one-page doc for teammates would help).
-4. **Test Docker on Windows** — copy project, install Docker Desktop, `docker-compose up`, verify http://localhost:3002 loads.
-5. **Push to GitHub** for team access. Add the project as a private repo.
+1. **Run first production-scale selective send** — pick an import, select orders, send to Fulfillment, verify Client Support alias appears as sender.
+2. **Fill in Apps Script URL + secret in `docker-compose.yml`** — ensures they survive any rebuild.
+3. **Export templates to JSON** — keep a backup copy outside the DB.
+4. **Test Docker on Windows** — copy project, install Docker Desktop, `docker-compose up`.
 
 ---
 
@@ -447,18 +489,16 @@ Priority order:
 
 ### Email enhancements
 - HTML email body support + rich text editor
-- Per-send recipient override at modal time (in addition to template default)
+- Per-send recipient override at send time
 - CC / BCC fields on templates
-- Reply-to address per template
+- Delivery confirmation / bounce tracking via Apps Script webhook
 
 ### Workflow expansions
-- Bulk send from Imports list (currently only Import Detail)
-- Cron / scheduled sends ("every Monday 9am, send all imports tagged X")
-- Webhook from Apps Script → our app for delivery confirmation / bounce tracking
+- Cron / scheduled sends
 - Multi-template campaigns ("send Template A first, then Template B 3 days later")
 
 ### Operational
-- Cloud deployment (Railway/Render — same Dockerfile works, ~$5-20/month)
-- Multi-user auth + isolated workspaces (when more teammates need their own DBs)
-- Migrate SQLite → PostgreSQL when adding multi-user
-- Send rate auto-tuning if approaching daily Gmail quota
+- Cloud deployment (Railway/Render — same Dockerfile, ~$5-20/month)
+- Multi-user auth + isolated workspaces
+- Migrate SQLite → PostgreSQL for multi-user
+- Backfill `import_orders` for pre-v1.2 imports
