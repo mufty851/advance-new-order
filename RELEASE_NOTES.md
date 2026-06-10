@@ -2,6 +2,48 @@
 
 ---
 
+## v1.4.0 — Market-based client send flow
+
+**Branch:** `feature/v1.4-market-based-client-send`
+**Date:** 2026-06-10
+
+### What's new
+
+#### Markets — global inbox management
+A new **Settings → Markets** tab is the single place to manage all client market configurations. Each market has:
+- **Name** (e.g. "Calgary", "Edmonton")
+- **Recipient email** — the market's dedicated inbox
+- **Subject line** — default subject for that market (supports template variables)
+- **Template status** — ✓ Ready badge when a client template exists, ✗ Missing badge when not
+
+Markets are global — shared across all orders and clients.
+
+#### Market templates created directly from the Markets page
+Each market row has a **Create Template** / **Edit Template** action that opens an inline template editor without leaving the page. The template body supports all standard variables (`{{orderId}}`, `{{orderName}}`, etc.). Recipient and subject are inherited from the market config — no duplication.
+
+Templates created here automatically appear in **Settings → Templates → Client** with their market badge, recipient, and subject visible at a glance. Client templates are now read-only in the Templates view — editing redirects to Markets.
+
+#### Orders gain a Market column
+The All Orders table has a new **Market** column with a per-row dropdown populated from the global markets list. Selecting a market saves immediately. Orders with no market assigned show `— None —`.
+
+#### Send to Client is now market-aware
+When clicking **Send N to Client** with orders selected:
+1. **Missing market** — if any selected order has no market assigned, the send is blocked with a list of the offending orders. Assign markets and retry.
+2. **Missing template** — if any order's market has no client template, the send is blocked with the market names that need a template.
+3. **All clear** — a confirmation dialog shows each order mapped to its market and template before sending. Each order fires independently to its own market's inbox using that market's template body. No shared template picker.
+
+Multi-order sends route N separate emails to N potentially different inboxes.
+
+### How to deploy
+
+```bash
+docker compose up --build
+```
+
+Schema migrations run automatically. No manual steps needed.
+
+---
+
 ## v1.3.0 — Unified order interface, import tracing, last imported date, order backup
 
 **Branch:** `feature/v1.3-unified-orders-ui`

@@ -80,15 +80,16 @@ docker compose down             # Stop
 │       ├── App.jsx                 # Router + nav. /imports/:id redirects to /orders?importId=N
 │       ├── pages/
 │       │   ├── HomePage.jsx        # Imports list — "View orders →" links to /orders?importId=N
-│       │   ├── OrdersPage.jsx      # All Orders: checkboxes, send buttons, import filter banner
-│       │   ├── TemplatesPage.jsx
+│       │   ├── OrdersPage.jsx      # All Orders: checkboxes, market dropdown, send buttons, import filter banner
+│       │   ├── MarketsPage.jsx     # Settings → Markets: market CRUD + inline template editor
+│       │   ├── TemplatesPage.jsx   # Fulfillment editor; client templates read-only mirror (edit in Markets)
 │       │   ├── SentEmailsPage.jsx
 │       │   ├── ExtensionPage.jsx
 │       │   ├── SettingsGeneralPage.jsx  # Apps Script config + order import/export
-│       │   └── SettingsLayout.jsx
+│       │   └── SettingsLayout.jsx  # Tabs: General | Markets | Templates | Extension
 │       └── components/
-│           ├── SendModal.jsx       # 3-phase modal; accepts sendUrl/statusUrl props
-│           ├── ClientSendModal.jsx # Per-order client send with attachment + vertical routing
+│           ├── SendModal.jsx       # 3-phase modal; marketMode=true skips template picker, shows per-order routing table
+│           ├── ClientSendModal.jsx # Per-order client send with attachment + vertical routing (legacy)
 │           ├── FilterBar.jsx
 │           ├── OrdersTable.jsx
 │           ├── SendsTable.jsx
@@ -149,7 +150,17 @@ CREATE TABLE orders (
   fulfillment_sent_at DATETIME,
   client_status TEXT,
   client_sent_at DATETIME,
-  archived_at DATETIME
+  archived_at DATETIME,
+  market_id INTEGER REFERENCES markets(id) ON DELETE SET NULL  -- assigned market for client send routing
+);
+
+CREATE TABLE markets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE,         -- e.g. "Calgary"
+  recipient_email TEXT NOT NULL,     -- market's dedicated inbox
+  subject_line TEXT NOT NULL,        -- default subject (supports {{variables}})
+  created_at DATETIME,
+  updated_at DATETIME
 );
 
 CREATE TABLE templates (
@@ -159,8 +170,9 @@ CREATE TABLE templates (
   subject TEXT NOT NULL,
   body TEXT NOT NULL,
   recipients_json TEXT NOT NULL,
-  vertical_routing_json TEXT,        -- per-vertical routing for client templates
+  vertical_routing_json TEXT,        -- per-vertical routing for legacy client templates
   is_default INTEGER DEFAULT 0,
+  market_id INTEGER REFERENCES markets(id) ON DELETE SET NULL,  -- links client template to a market
   created_at DATETIME,
   updated_at DATETIME
 );
@@ -216,8 +228,10 @@ The single interface for all order interactions:
 - `POST /:id/send {templateId, orderIds?}` — bulk send job for import context.
 - `GET /:id/send/status/:jobId`
 - `POST /:id/send/retry`
-- `POST /direct-send {templateId, orderIds}` — send selected orders without import context (used by All Orders page).
+- `POST /direct-send {templateId, orderIds}` — send selected orders without import context (fulfillment or legacy client).
 - `GET /direct-send/status/:jobId`
+- `POST /market-send {orderIds}` — client send; each order auto-resolves template from its market_id.
+- `GET /market-send/status/:jobId`
 
 **`/api/orders`**
 - `GET /` — filters: `search`, `vertical`, `fulfillmentStatus`, `clientStatus`, `importId` (uses junction table), `importedAfter/Before`, `firstActivationAfter/Before`, `archived`.
@@ -225,6 +239,13 @@ The single interface for all order interactions:
 - `POST /import` — bulk upsert from JSON array; deduplicates by matchcraft_order_id, updates `last_seen_at`.
 - `GET /verticals`
 - `PATCH /:id/archive` / `PATCH /:id/unarchive`
+- `PATCH /:id/market {market_id}` — assign or clear a market on an order
+
+**`/api/markets`**
+- `GET /` — list all markets with linked template_id/template_name (LEFT JOIN)
+- `GET /:id`
+- `POST /` `PUT /:id` — create/update (name, recipient_email, subject_line)
+- `DELETE /:id` — cascades market_id to NULL on orders + templates
 
 **`/api/templates`**
 - CRUD + `POST /:id/default` + `POST /:id/preview`
@@ -307,7 +328,18 @@ volumes:
 
 ## Current Status
 
-### v1.3.0 — Current ✅
+### v1.4.0 — Current ✅
+
+**Branch:** `feature/v1.4-market-based-client-send`
+
+- **Markets** — global entity (name, recipient email, subject line). Managed in Settings → Markets.
+- **Market templates** — created inline from the Markets page. 1:1 per market. Auto-appear in Templates → Client as read-only mirror.
+- **Order market assignment** — Market dropdown on every order row in All Orders. Saves immediately via `PATCH /api/orders/:id/market`.
+- **Market-aware Send to Client** — validates market + template before allowing send. Each order routes independently to its market's inbox. Confirmation table shows order → market → template mapping before firing.
+- **New endpoint** — `POST /api/imports/market-send` resolves per-order templates from `market_id`, sends independently.
+- **DB** — new `markets` table; `market_id` FK on `orders` and `templates`; auto-migrated via `ensureColumn`.
+
+### v1.3.0 — DONE ✅
 
 **Branch:** `feature/v1.3-unified-orders-ui`
 
@@ -363,7 +395,8 @@ volumes:
 
 ## What To Do Next
 
-1. **Merge `feature/v1.3-unified-orders-ui` into main** after testing.
-2. **Fill in `APPS_SCRIPT_URL` + `APPS_SCRIPT_SECRET`** in `docker-compose.yml` so they survive rebuilds.
-3. **Run production-scale selective send** — pick orders, send to Fulfillment, verify alias.
-4. **Export templates + orders to JSON** — keep backups outside the DB.
+1. **Merge `feature/v1.4-market-based-client-send` into main** after testing.
+2. **Create markets + templates** in Settings → Markets for each client market (Calgary, Edmonton, etc.).
+3. **Assign markets to existing orders** via the Market dropdown on All Orders.
+4. **API-based market auto-assignment** (v1.5) — automatically assign market_id based on order data via API calls, eliminating the manual dropdown step.
+5. **Fill in `APPS_SCRIPT_URL` + `APPS_SCRIPT_SECRET`** in `docker-compose.yml` so they survive rebuilds.
