@@ -6,21 +6,21 @@ Use this document to resume work in a new chat. Paste it at the start of the con
 
 ## What This Is
 
-A workflow tool for the **Advance Local** Matchcraft client. Pulls orders that the Matchcraft Superadmin has filtered (typically by **Tag**), then dispatches one templated email per order to the fulfillment team. Permanent audit log of every send.
+A workflow tool for the **Advance Local** Matchcraft client. Pulls orders that the Matchcraft Superadmin has filtered (typically by **Tag**), then dispatches one templated email per order to the fulfillment team and/or client. Permanent audit log of every send.
 
 **Why scrape instead of API?** Matchcraft Tags are an internal Superadmin concept — not exposed in the public ROAR API. So a Chrome extension scrapes the table the user has already filtered manually, pushes order data to our local app.
 
-**Why Apps Script for email?** No direct Gmail API access from our system. Google Apps Script (deployed as a web app under user's Google identity) is the workaround — calls `MailApp.sendEmail` server-side.
+**Why Apps Script for email?** No direct Gmail API access from our system. Google Apps Script (deployed as a web app under user's Google identity) is the workaround — calls `GmailApp.sendEmail` server-side from the alias.
 
 **Architecture:** Chrome extension → local web app (Docker) → Google Apps Script → Gmail.
 
 ### Run Commands
 
 ```bash
-cd "/Users/anupmunir/Desktop/Claude Projects/advance-new-order"
-docker-compose up --build       # First time / after code changes (5-10 min)
-docker-compose up               # Subsequent runs (seconds)
-docker-compose down             # Stop
+cd "/Users/muftym/Desktop/Claude Projects M1-16/advance-new-order"
+docker compose up --build       # First time / after code changes
+docker compose up               # Subsequent runs (seconds)
+docker compose down             # Stop
 ```
 
 **App URL:** http://localhost:3002
@@ -33,11 +33,11 @@ docker-compose down             # Stop
 
 ## User
 
-- **Name:** Anup Munir — mmunir@vendasta.com
-- **Role:** Manages Google Search Ads through Matchcraft for the Advance Local client at Vendasta. Previously also runs the `ad-copy-editor` app for the Gray TV team (Client ID 1354).
+- **Name:** Muftym — mmunir@vendasta.com
+- **Role:** Manages Google Search Ads through Matchcraft for the Advance Local client at Vendasta. Also runs the `ad-copy-editor` app for the Gray TV team.
 - **Matchcraft Superadmin:** https://superusers.advertiserreports.com — login required, no API access for Tags
-- **Apps Script account:** mmunir@vendasta.com (Workspace) — but **Workspace policy stale-deploy gotcha**, see below
-- **Preferences:** Docker for cross-OS / multi-device deployment, simple UIs, audit history that survives data resets
+- **Apps Script account:** mmunir@vendasta.com (Workspace)
+- **Preferences:** Docker for deployment, simple UIs, audit history that survives data resets
 
 ---
 
@@ -46,11 +46,11 @@ docker-compose down             # Stop
 | Layer | Tech |
 |-------|------|
 | Frontend | React 18 + Vite + TailwindCSS + react-router-dom (built statically, served by Express) |
-| Backend | Node.js + Express (port 3002 via `SERVER_PORT` env var, NOT `PORT`) |
-| Database | SQLite via `better-sqlite3` v12 |
-| Email | Google Apps Script web app (one-time deploy by Anup) |
-| Zip | `archiver` package (used to ship the Chrome extension as a download from the app) |
-| **Deployment** | **Docker (node:18-slim base) + docker-compose** |
+| Backend | Node.js + Express (port 3002 via `SERVER_PORT` env var) |
+| Database | SQLite via `better-sqlite3` — stored in named Docker volume `app_data` at `/app/data/advance.db` |
+| Email | Google Apps Script web app (one-time deploy by user) |
+| Zip | `archiver` package (ships Chrome extension as download) |
+| Deployment | Docker (node:18-slim base) + docker-compose with named volume |
 
 ---
 
@@ -58,50 +58,45 @@ docker-compose down             # Stop
 
 ```
 /advance-new-order/
-├── Dockerfile                      # node:18-slim, builds frontend, runs server
-├── docker-compose.yml              # port 3001, mounts ./advance.db
-├── .dockerignore                   # **/node_modules pattern (critical)
-├── package.json                    # express, better-sqlite3, archiver, cors
-├── advance.db                      # SQLite (auto-created)
+├── Dockerfile                      # node:18-slim, builds frontend, creates /app/data, EXPOSE 3002
+├── docker-compose.yml              # port 3002, named volume app_data:/app/data
+├── .dockerignore
+├── package.json
+├── STYLE_GUIDE.md                  # Arctic Teal design system — brand color ramp, components
 ├── server/
 │   ├── index.js                    # Express on SERVER_PORT, serves client/dist
-│   ├── db.js                       # Schema + migrations + seed default template
-│   ├── emailService.js             # Placeholder render + Apps Script POST helper
+│   ├── db.js                       # Schema + migrations + seed. DB path from DATA_DIR env var.
+│   ├── emailService.js
 │   └── routes/
-│       ├── settings.js             # GET/PUT /api/settings (Apps Script URL + secret)
-│       ├── imports.js              # POST/GET/DELETE /api/imports + bulk send + retry + CSV
-│       ├── orders.js               # GET /api/orders (search, sort)
-│       ├── templates.js            # CRUD /api/templates + /preview + /default
-│       ├── sends.js                # GET /api/sends + /export.csv
+│       ├── settings.js             # GET/PUT /api/settings
+│       ├── imports.js              # POST/GET/DELETE /api/imports + bulk send + retry + direct-send
+│       ├── orders.js               # GET/PATCH /api/orders + export/import JSON
+│       ├── templates.js            # CRUD /api/templates + import/export JSON
+│       ├── sends.js                # GET /api/sends + export CSV
 │       ├── appsscript.js           # /generate-secret + /test-connection + /script
-│       └── extension.js            # /api/extension/info + /download (zip)
+│       └── extension.js            # /api/extension/info + /download
 ├── client/
-│   ├── package.json                # vite + react + tailwind
-│   ├── src/
-│   │   ├── App.jsx                 # Router + nav header
-│   │   ├── pages/
-│   │   │   ├── HomePage.jsx        # Imports list + Clear All + send-status badge
-│   │   │   ├── OrdersPage.jsx      # Searchable union of all imported orders
-│   │   │   ├── ImportDetailPage.jsx# Per-batch view + Send to Fulfillment button + CSV
-│   │   │   ├── TemplatesPage.jsx   # CRUD + editor with live preview
-│   │   │   ├── SentEmailsPage.jsx  # Audit log + filter + CSV export
-│   │   │   ├── ExtensionPage.jsx   # Download .zip + install/usage instructions
-│   │   │   └── SettingsPage.jsx    # Apps Script URL/secret + Generate + setup steps + Test
-│   │   └── components/
-│   │       ├── OrdersTable.jsx     # Order ID / Name / Account / Vertical / First Provision Date
-│   │       ├── SendsTable.jsx      # Sent at / Order / Account / Template / Recipients / Status
-│   │       ├── TemplateEditor.jsx  # Editor + placeholder cheat sheet
-│   │       ├── PreviewPane.jsx     # Renders subject + body against sample order
-│   │       └── SendModal.jsx       # 3-phase: pick template → progress → done with retry-failed
-│   └── (vite.config.js, tailwind.config.js, postcss.config.js, index.html)
-├── extension/
-│   ├── manifest.json               # MV3, host_permissions for superusers.advertiserreports.com
-│   ├── content.js                  # Virtualized scroll-and-collect scraper
-│   ├── background.js               # Stub MV3 service worker
-│   ├── popup.html / popup.js       # 2 buttons: Preview, Scrape → Send to App (localhost:3001 hardcoded)
-│   └── README.md
+│   └── src/
+│       ├── App.jsx                 # Router + nav. /imports/:id redirects to /orders?importId=N
+│       ├── pages/
+│       │   ├── HomePage.jsx        # Imports list — "View orders →" links to /orders?importId=N
+│       │   ├── OrdersPage.jsx      # All Orders: checkboxes, send buttons, import filter banner
+│       │   ├── TemplatesPage.jsx
+│       │   ├── SentEmailsPage.jsx
+│       │   ├── ExtensionPage.jsx
+│       │   ├── SettingsGeneralPage.jsx  # Apps Script config + order import/export
+│       │   └── SettingsLayout.jsx
+│       └── components/
+│           ├── SendModal.jsx       # 3-phase modal; accepts sendUrl/statusUrl props
+│           ├── ClientSendModal.jsx # Per-order client send with attachment + vertical routing
+│           ├── FilterBar.jsx
+│           ├── OrdersTable.jsx
+│           ├── SendsTable.jsx
+│           ├── TemplateEditor.jsx
+│           └── PreviewPane.jsx
+├── extension/                      # Chrome MV3 extension
 └── docs/
-    └── apps-script.gs              # Source for the script Anup deploys to script.google.com
+    └── apps-script.gs
 ```
 
 ---
@@ -109,16 +104,14 @@ docker-compose down             # Stop
 ## Database Schema
 
 ```sql
--- App config (single row, id always = 1)
 CREATE TABLE settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   import_token TEXT,                 -- legacy, unused
-  apps_script_url TEXT,              -- web app URL from script.google.com
-  apps_script_secret TEXT,           -- shared secret with the deployed script
+  apps_script_url TEXT,
+  apps_script_secret TEXT,
   updated_at DATETIME
 );
 
--- One row per push from the Chrome extension
 CREATE TABLE imports (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   source_url TEXT,
@@ -126,27 +119,22 @@ CREATE TABLE imports (
   imported_at DATETIME,
   order_count INTEGER NOT NULL,
   orphan_count INTEGER DEFAULT 0,
-  send_status TEXT,                  -- null | 'all_sent' | 'partial' | 'failed' (fulfillment)
+  send_status TEXT,                  -- null | 'all_sent' | 'partial' | 'failed'
   last_sent_at DATETIME,
   sent_count INTEGER DEFAULT 0,
   failed_count INTEGER DEFAULT 0,
-  client_send_status TEXT,           -- same enum for client sends
+  client_send_status TEXT,
   client_sent_count INTEGER DEFAULT 0,
   client_failed_count INTEGER DEFAULT 0
 );
 
--- Junction table: which orders appeared in each import scrape.
--- Decouples Import Detail view from last_import_id pointer so re-imported
--- orders always appear in their original batch.
+-- Junction: which orders appeared in each import batch
 CREATE TABLE import_orders (
   import_id INTEGER NOT NULL REFERENCES imports(id) ON DELETE CASCADE,
   matchcraft_order_id TEXT NOT NULL,
   PRIMARY KEY (import_id, matchcraft_order_id)
 );
 
--- Orders: central deduplicated database. Upserted by matchcraft_order_id.
--- first_imported_at is set once on insert and never overwritten.
--- Wiped on Clear All Imports (sends audit log is preserved).
 CREATE TABLE orders (
   matchcraft_order_id TEXT PRIMARY KEY,
   name TEXT,
@@ -155,203 +143,122 @@ CREATE TABLE orders (
   business_vertical TEXT,
   first_activation_date TEXT,
   last_import_id INTEGER,
-  first_imported_at DATETIME,        -- when this order first entered the system
-  last_seen_at DATETIME,             -- most recent import that contained this order
+  first_imported_at DATETIME,        -- set once on insert, never overwritten
+  last_seen_at DATETIME,             -- updated every time the order is re-imported
   fulfillment_status TEXT,           -- null | 'sent' | 'failed'
   fulfillment_sent_at DATETIME,
-  client_status TEXT,                -- null | 'sent' | 'failed'
+  client_status TEXT,
   client_sent_at DATETIME,
-  archived_at DATETIME               -- set when archived; null = active
+  archived_at DATETIME
 );
 
--- Email templates (two kinds)
 CREATE TABLE templates (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
   kind TEXT DEFAULT 'fulfillment',   -- 'fulfillment' | 'client'
   subject TEXT NOT NULL,
   body TEXT NOT NULL,
-  recipients_json TEXT NOT NULL,     -- JSON array; used by fulfillment templates
-  vertical_routing_json TEXT,        -- JSON object; used by client templates (per-vertical routing)
+  recipients_json TEXT NOT NULL,
+  vertical_routing_json TEXT,        -- per-vertical routing for client templates
   is_default INTEGER DEFAULT 0,
   created_at DATETIME,
   updated_at DATETIME
 );
 
--- Send audit log. Self-contained snapshots survive Clear All Imports.
 CREATE TABLE sends (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   matchcraft_order_id TEXT NOT NULL,
-  order_name TEXT,
-  account_id TEXT,
-  account_name TEXT,
-  business_vertical TEXT,
-  first_activation_date TEXT,
-  template_id INTEGER,
-  template_name TEXT,
-  recipients TEXT,
-  subject TEXT,
-  body TEXT,
+  order_name TEXT, account_id TEXT, account_name TEXT,
+  business_vertical TEXT, first_activation_date TEXT,
+  template_id INTEGER, template_name TEXT,
+  recipients TEXT, subject TEXT, body TEXT,
   status TEXT NOT NULL,              -- 'sent' | 'failed'
   apps_script_response TEXT,
-  sent_at DATETIME,
-  created_at DATETIME,
-  source_import_id INTEGER,
-  kind TEXT DEFAULT 'fulfillment',   -- 'fulfillment' | 'client'
-  attachment_name TEXT,
-  attachment_size INTEGER,
-  attachment_mime TEXT,
+  sent_at DATETIME, created_at DATETIME,
+  source_import_id INTEGER,          -- null for direct (non-import) sends
+  kind TEXT DEFAULT 'fulfillment',
+  attachment_name TEXT, attachment_size INTEGER, attachment_mime TEXT,
   vertical_used TEXT
 );
 ```
 
-**Migration policy:** `ensureColumn(table, col, type)` helper in `db.js` adds columns idempotently on startup. Two default templates (Fulfillment + Client Recommendation) are seeded on first run only. Apps Script URL/secret can also be seeded from `APPS_SCRIPT_URL` / `APPS_SCRIPT_SECRET` env vars in `docker-compose.yml` — set them once to survive any DB reset.
+**Migration policy:** `ensureColumn()` in `db.js` adds columns idempotently on startup. Default templates seeded on first run. `APPS_SCRIPT_URL` / `APPS_SCRIPT_SECRET` env vars seed DB on first startup if empty.
 
 ---
 
 ## Key Implementation Details
 
-### Chrome Extension (extension/)
+### Data Persistence (Docker)
 
-**Target:** `superusers.advertiserreports.com/rip/launch/home#manage/campaigns`
+DB stored in named Docker volume `app_data` at `/app/data/advance.db`. Controlled by `DATA_DIR` env var (defaults to project root for local non-Docker runs). Volume persists across `docker compose down`, `--build` rebuilds, and reboots.
 
-**DOM anchors (locked in via DevTools snapshot):**
-- Header table: `<table class="finder-head-table">` → `<tr class="finder-head-row">` → `<th class="finder-head-cell">` cells
-- Body viewport: `<div class="finder-body" style="height:1080px">` (scrollable)
-- Body inner: `<div class="finder-body-scroller" style="padding-top:…; height:<total>;">` (virtualized)
-- Body table: `<table class="finder-body-table">` → `<tr class="finder-body-row">` → `<td class="finder-body-cell">`
+**Previous bug (fixed v1.2.1):** bind-mount `./advance.db` caused Docker to create a directory instead of file when it didn't exist, silently resetting all data.
 
-**Scraper algorithm (`content.js`):**
-1. Build column index map from header (`name`, `id`, `vertical`, `first activation date`)
-2. Set `viewport.scrollTop = 0`, wait 100ms
-3. Loop: read all `<tr.finder-body-row>` in DOM order
-   - If Name cell ends with " – Account" (regex on em-dash variants) → set `currentAccount = {id, name}`
-   - Else → emit order with `accountId/accountName` from `currentAccount`. Dedup by Order ID.
-4. Advance `scrollTop += clientHeight - 200` (200px overlap so no row is skipped)
-5. Wait 150ms for re-render
-6. Stop when `scrollTop + clientHeight >= scroller.offsetHeight`
-7. `currentAccount` persists across scroll batches → orders attached to correct parent even after the header has scrolled out of view
+### All Orders Page (OrdersPage.jsx)
 
-**Orphan handling:** order rows seen before any account header → `orphans[]` in response. The popup surfaces the count.
+The single interface for all order interactions:
 
-**App URL is hardcoded** to `http://localhost:3001`. No App URL field in the popup. Move requires a redeploy of the extension.
+- **Checkboxes** on every row + select-all in header. Clicking a row also toggles selection.
+- **Send toolbar**: "Send N to Fulfillment" / "Send N to Client" — disabled until orders are selected.
+- **Import filter banner**: when `?importId=N` is in the URL, shows batch metadata and highlights pending rows in amber. "Show all orders" clears the filter.
+- **Last Imported** column shows `last_seen_at` — updated every time the order appears in any import.
+- **Color coding** (left border + row tint): brand-500 = fulfillment sent, purple-500 = client sent, green-500 = both, red-500 = failed, gray = archived, amber tint = pending rows when import filter is active.
+- **Import filter** uses `import_orders` junction table so all batch orders appear even if re-imported into a later batch.
 
 ### Backend Routes
 
 **`/api/imports`**
-- `POST /` — extension push. Upsert orders by `matchcraft_order_id`; writes junction rows to `import_orders`.
-- `GET /` — list batches (newest first).
-- `GET /:id` — batch + its orders (via `import_orders` junction, not `last_import_id`).
-- `GET /:id/export.csv` — per-batch CSV (UTF-8 BOM, RFC-4180 escaping).
-- `DELETE /` — clear imports + orders. **Preserves sends.** Resets autoincrement counters.
-- `POST /:id/send {templateId, orderIds?}` — start bulk send job. `orderIds` is an optional array for selective send. Returns `{jobId, total}`.
-- `GET /:id/send/status/:jobId` — poll progress: `{sent, failed, total, done, errors[]}`.
-- `POST /:id/send/retry` — retry only failed sends from this import.
+- `POST /` — extension push. Upsert orders; writes `import_orders` junction rows; updates `last_seen_at`.
+- `GET /` — list batches newest first.
+- `GET /:id` — batch + its orders via junction table.
+- `GET /:id/export.csv`
+- `DELETE /` — clear imports + orders. Preserves sends.
+- `POST /:id/send {templateId, orderIds?}` — bulk send job for import context.
+- `GET /:id/send/status/:jobId`
+- `POST /:id/send/retry`
+- `POST /direct-send {templateId, orderIds}` — send selected orders without import context (used by All Orders page).
+- `GET /direct-send/status/:jobId`
 
 **`/api/orders`**
-- `GET /` — all orders with filters: `search`, `vertical`, `fulfillmentStatus`, `clientStatus`, `importId`, `importedAfter/Before`, `firstActivationAfter/Before`, `archived` (`true` = archived only, default = active only).
-- `GET /verticals` — distinct business vertical values.
-- `PATCH /:id/archive` — set `archived_at`.
-- `PATCH /:id/unarchive` — clear `archived_at`.
+- `GET /` — filters: `search`, `vertical`, `fulfillmentStatus`, `clientStatus`, `importId` (uses junction table), `importedAfter/Before`, `firstActivationAfter/Before`, `archived`.
+- `GET /export` — download all orders as JSON.
+- `POST /import` — bulk upsert from JSON array; deduplicates by matchcraft_order_id, updates `last_seen_at`.
+- `GET /verticals`
+- `PATCH /:id/archive` / `PATCH /:id/unarchive`
 
 **`/api/templates`**
-- Standard CRUD + `POST /:id/default` + `POST /:id/preview`.
-- `GET /export.json` — download all templates as JSON file.
-- `POST /import.json {templates, mode}` — import from JSON. `mode=merge` (default) skips duplicates by name+kind; `mode=replace` clears the imported kinds first.
-
-**Bulk send mechanics (`imports.js`):**
-- In-memory `Map<jobId, jobState>` — single-process app, no Redis.
-- Serial: 250ms delay between Apps Script calls.
-- Each send → row in `sends` with full snapshot + status + Apps Script response.
-- After job completes, `recomputeImportStatus(importId)` updates `imports.send_status` from the latest send per order (uses `ROW_NUMBER() OVER (PARTITION BY order_id ORDER BY id DESC)` to ignore older attempts).
-- Jobs auto-GC'd 30 min after completion.
-
-**`/api/templates`**
-- Standard CRUD. `recipients_json` validated as array of strings.
-- `POST /:id/default` — atomic transaction: clear all `is_default`, set this one.
-- `POST /:id/preview` — render subject/body against `?sampleOrderId=` or first order in DB or stub.
+- CRUD + `POST /:id/default` + `POST /:id/preview`
+- `GET /export.json` + `POST /import.json {templates, mode}`
 
 **`/api/sends`**
-- `GET /?search=&status=&limit=` — list with filter (status: sent/failed) and search across order id/name/account/template/recipients.
-- `GET /export.csv` — full audit log CSV.
+- `GET /` with search/status/limit filters
+- `GET /export.csv`
 
-**`/api/apps-script`**
-- `POST /generate-secret` — random 32-char a-z A-Z 0-9 secret.
-- `POST /test-connection {recipient}` — sends a one-off test email through configured Apps Script URL.
-- `GET /script` — serves the Apps Script source with the saved secret pre-substituted, ready to copy-paste.
+**SendModal (`components/SendModal.jsx`)**
+- Accepts `importId` (import-scoped) OR `sendUrl` + `statusUrl` (direct send from All Orders).
+- Three phases: pick template → progress (500ms poll) → done with retry-failed.
 
-### Email Service (`server/emailService.js`)
+### Bulk Send Mechanics
 
-Six placeholders: `{{orderId}}`, `{{orderName}}`, `{{accountId}}`, `{{accountName}}`, `{{businessVertical}}`, `{{firstProvisionDate}}`. Simple `String.split(token).join(value)` replace — unknown placeholders left in place (visible).
+- In-memory `Map<jobId, jobState>` in `imports.js` — shared by both import-scoped and direct sends.
+- Serial sends, 250ms delay between Apps Script calls.
+- `recomputeImportStatus(importId)` skipped when `importId` is null (direct sends).
+- Jobs GC'd 30 min after completion.
 
-`sendOne({url, secret, recipients, subject, body})` — uses Node 18 fetch with `redirect: 'follow'`. Returns `{ok, error?, ...}`.
+### Settings Page
 
-### Apps Script (one-time deploy)
+- Apps Script URL + secret + onboarding wizard + test connection.
+- **Order data section**: Export all orders as JSON (backup), Import from JSON (dedup — never duplicates, only updates `last_seen_at`).
 
-Full source is in `docs/apps-script.gs`. Key points:
+### Apps Script
 
-- Sends from alias **Client Support <clientsupport@matchcraft.com>** via `GmailApp.sendEmail` with `from:` set.
-- Alias must exist in Gmail → Settings → Accounts → "Send mail as" on the deploying account.
-- Supports single attachment (`body.attachment`) and multiple attachments (`body.attachments[]`). Each: `{ base64, name, mime }`.
-- Secret validated on every request.
+Full source in `docs/apps-script.gs`. Sends from alias **Client Support <clientsupport@matchcraft.com>**. Supports single + multiple attachments. Secret validated on every request. Always deploy via **New deployment** (not Manage deployments).
 
-Deploy: New deployment → Web app → Execute as: Me → Who has access: **Anyone**. Approve OAuth (**Gmail** scope — not just MailApp).
-
-**Important:** Always use Deploy → **New deployment**. Editing existing deployments can leave stale access settings.
-
-**Quotas:** Workspace Gmail 1500/day, Free Gmail 100/day. Surfaced in the Settings card.
-
-### ⚠ Apps Script Stale-Deploy Gotcha (encountered 2026-05-10)
-
-**Symptom:** `Test connection` returns `HTTP 403: <Access Denied page from docs.google.com>` even though the access dropdown shows "Anyone".
-
-**Cause:** `Deploy → Manage deployments → pencil → New version → Deploy` keeps the same URL but stale access settings can stick. The URL points to a version that effectively still has restricted access.
-
-**Fix:** Use `Deploy → New deployment` (NOT Manage deployments). That generates a fresh URL bound cleanly to the new "Anyone" access. Paste that new URL into Settings, save, retest.
-
-This is documented in the in-app Settings setup steps.
-
-### React UI
-
-**Nav:** `Imports · All Orders · Email Log · Settings` — four tabs. Templates and Extension are nested under Settings sub-tabs.
-
-**Send-status badges (HomePage):** computed from `imports.send_status`:
-- `null` → `—`
-- `all_sent` → green ✓ Sent
-- `partial` → amber ⚠ Partial
-- `failed` → red ✗ All failed
-
-**SendModal three phases:**
-1. **Pick** — template selector (default pre-selected), shows subject preview + recipients. Disabled if no recipients on template.
-2. **Progress** — live counter polled every 500ms, progress bar, "don't close this window" hint.
-3. **Done** — summary, errors list (max 50 shown), Retry failed button if any failed.
-
-**Templates editor live preview:** for saved templates, hits `/preview` to get a sample order, then renders the *current editor state* (not saved state) against that sample. So you see your edits reflected without saving. New templates use a stub.
-
-### Important: SERVER_PORT vs PORT
-
-Server uses `process.env.SERVER_PORT` (not `PORT`) to avoid conflict with various dev tooling that injects `PORT`. The port is set in `docker-compose.yml` only (currently 3002). The `package.json` `server` script no longer hardcodes it.
-
-### Server Serves Frontend (Docker setup)
-
-`server/index.js` serves built React frontend from `client/dist/`:
-- If `client/dist/` exists → Express serves it as static + catch-all for client-side routing
-- If not → API server only (local dev fallback)
-- Single URL http://localhost:3002 = both API and frontend in Docker
+**Stale-deploy gotcha:** `Deploy → Manage deployments → edit` can leave stale access settings causing HTTP 403. Fix: use `Deploy → New deployment` to get a fresh URL.
 
 ---
 
 ## Docker Setup
-
-### Architecture
-
-Single container running Express, which:
-1. Serves API endpoints at `/api/*`
-2. Serves the pre-built React frontend (from `client/dist/`)
-3. Hosts the Chrome extension zip download (zips `extension/` folder on each request)
-4. All on port 3001
-
-### Files
 
 **`Dockerfile`:**
 ```dockerfile
@@ -363,7 +270,8 @@ RUN npm install
 COPY client/package*.json ./client/
 RUN cd client && npm install
 COPY . .
-RUN cd client && npm run build       # Build React → client/dist/
+RUN cd client && npm run build
+RUN mkdir -p /app/data
 EXPOSE 3002
 CMD ["npm", "run", "server"]
 ```
@@ -378,127 +286,84 @@ services:
     environment:
       - SERVER_PORT=3002
       - NODE_ENV=production
+      - DATA_DIR=/app/data
+      - APPS_SCRIPT_URL=
+      - APPS_SCRIPT_SECRET=
     volumes:
-      - ./advance.db:/app/advance.db    # Only DB persists across rebuilds
+      - app_data:/app/data
     command: npm run server
+volumes:
+  app_data:
 ```
 
-> **Port note:** Changed from 3001 → 3002 because 3001 was occupied by another local app. `package.json` `server` script no longer hardcodes `SERVER_PORT` — the value comes entirely from `docker-compose.yml`.
-
-**`.dockerignore`** — does NOT exclude `extension/` (the app needs it to ship downloads). Excludes `**/node_modules`, dist, build, .env, etc.
-
-### Critical Lessons (from ad-copy-editor, apply here too)
-
-1. **Use `node:18-slim`, not `node:18-alpine`** — Alpine breaks native modules (better-sqlite3) on Apple Silicon.
-2. **Install Python in image** — `apt-get install python3 make g++` required for native module compilation.
-3. **Install BOTH root + client dependencies separately** — root has Express/SQLite/archiver, client has React/Vite. Two `npm install` steps.
-4. **`.dockerignore` MUST use `**/node_modules`** — plain `node_modules` only matches top-level. Without `**/`, host's stale `client/node_modules` gets copied into image and overwrites the fresh install.
-5. **Don't mount `.:/app` as volume** — caused Vite path-resolution issues in ad-copy-editor. Mount only the database.
-6. **Build frontend statically** — `npm run build` creates `client/dist/`, served via Express. Don't run Vite dev server inside Docker.
-
-### Workflow
-
-- **Start:** `docker-compose up`
-- **Stop:** `docker-compose down`
-- **After code changes:** `docker-compose up --build` (rebuilds image with new code)
+**Critical lessons:**
+1. Use `node:18-slim` not Alpine — Alpine breaks native modules on Apple Silicon.
+2. Install `python3 make g++` for better-sqlite3 compilation.
+3. Two separate `npm install` steps (root + client).
+4. `.dockerignore` must use `**/node_modules` (not just `node_modules`).
+5. Named volume (`app_data`) instead of file bind-mount — avoids the directory-vs-file Docker gotcha.
 
 ---
 
 ## Current Status
 
-### Phase 1 — DONE ✅
+### v1.3.0 — Current ✅
 
-- Chrome extension scrapes virtualized table on Superadmin Manage / Campaigns page
-- Local web app receives imports, dedupes orders by Matchcraft Order ID, surfaces orphans
-- Per-batch CSV export
-- Extension is downloadable from the app's Extension page
-- Verified end-to-end with real Murray's Landscape data
+**Branch:** `feature/v1.3-unified-orders-ui`
 
-### Phase 1.5 cleanups — DONE ✅
+- **Unified order interface** — All Orders is the single place for order interaction. Import tiles link to `/orders?importId=N`. `/imports/:id` redirects automatically.
+- **Import tracing** — filter by import shows all orders from that batch (via junction table). Import banner shows batch metadata.
+- **Last Imported** column shows `last_seen_at` with date+time.
+- **Checkboxes + send buttons** on All Orders — select rows, send to Fulfillment or Client. Works with or without import filter active.
+- **Direct send endpoint** — `POST /api/imports/direct-send` sends selected orders without needing importId.
+- **Stronger color coding** per STYLE_GUIDE.md brand ramp.
+- **Order import/export** in Settings → General.
 
-- Removed Source URL card from Import Detail
-- Added Clear all imports button + confirm modal (preserves sends audit log)
-- Captured `business_vertical` + `first_activation_date` fields
-- Removed App URL field + import token from extension popup (simplified)
+### v1.2.1 — DONE ✅
 
-### Phase 2 — DONE ✅
+- Named Docker volume for DB persistence — data survives restarts/rebuilds.
+- `DATA_DIR` env var controls DB path.
+- Fixed `EXPOSE 3002` in Dockerfile.
 
-- Templates CRUD with live preview, default template marker
-- Apps Script onboarding wizard in Settings (Generate secret, copy script, Test connection)
-- Bulk send via Apps Script with in-memory job tracker, serial pacing, retry-failed
-- Send-status badge on Imports list
-- Sent Emails page with full audit log + status filter + search + CSV export
-- Audit log persists across Clear all imports (snapshot columns on `sends`)
-- **Verified end-to-end with real Apps Script** — test email confirmed delivery
+### v1.2.0 — DONE ✅
 
-### v1.1 — DONE ✅
+- Send buttons require selection (no accidental send-all).
+- `import_orders` junction table.
+- Color-coded rows, archive/unarchive.
+- Modern FilterBar, template import/export.
+- Settings persistence via env vars.
 
-- Email sender alias: all emails sent from **Client Support <clientsupport@matchcraft.com>** via `GmailApp.sendEmail` with `from:` set (alias must be configured in Gmail → Settings → Accounts)
-- Per-order status tracking: `fulfillment_status`, `fulfillment_sent_at`, `client_status`, `client_sent_at` columns on `orders`; `first_imported_at` preserved across re-imports
-- Selective send: Import Detail has checkboxes; send only selected orders to Fulfillment or Client
-- Redesigned Import Detail: status filter pills, per-row status columns, first_imported_at column, separate send buttons per kind
-- Unified All Orders view with status filter pills replacing three separate tabs
-- Nav consolidated: 6 tabs → 4 (Imports · All Orders · Email Log · Settings)
-- Multiple email attachments supported in Apps Script
+### v1.1.0 — DONE ✅
 
-### v1.2 — DONE ✅
+- Email alias (Client Support <clientsupport@matchcraft.com>).
+- Per-order status tracking.
+- Selective send, redesigned Import Detail.
+- Unified All Orders view, nav 6→4 tabs.
 
-- **Send buttons require selection** — disabled until orders are checked; no accidental "send all"
-- **`import_orders` junction table** — Import Detail queries via junction so re-imported orders always show in their original batch; All Orders is the deduplicated central view
-- **Color-coded rows** — left border + tint by stage: teal = fulfillment sent, purple = client sent, green = both, red = failed, gray/dimmed = archived
-- **Archive / unarchive** — per-order archive action; archived orders hidden by default, toggle to show; status preserved
-- **Modern FilterBar** — collapsed with active-count badge, expands with side-by-side date range inputs, active chips shown inline
-- **Template import/export** — Export all templates as JSON; import JSON with merge or replace mode
-- **Settings persistence** — `APPS_SCRIPT_URL` + `APPS_SCRIPT_SECRET` env vars in `docker-compose.yml` seed the DB on first startup; survive any DB reset or fresh clone
+### v1.0.0 — DONE ✅
 
-### What's Live and Confirmed Working
-
-- Email alias: **Client Support <clientsupport@matchcraft.com>** confirmed as sender
-- Selective send to Fulfillment and Client with per-order status tracking
-- Archive/unarchive, color coding, template import/export
-- Settings seeded from env vars on fresh DB
-
-### What's Not Tested Yet
-
-- Production-scale bulk send (200+ orders) — only small batches tested
-- The 1500/day Workspace Gmail quota — only matters at high volume
+- Chrome extension scrapes virtualized Superadmin table.
+- Local Docker app receives imports, dedupes orders.
+- Templates CRUD, bulk send via Apps Script.
+- Send audit log.
 
 ---
 
 ## Known Issues / Tech Debt
 
-1. **`settings.import_token` column is dead** — never read or written. Harmless.
-2. **No HTML email body support** — plain text only.
-3. **No per-send recipient override** — recipients fixed per template; create a new template to change.
-4. **No webhook from Apps Script back** — trust `{ok: true}` response; Gmail bounces not tracked.
-5. **Apps Script stale-deploy gotcha** — always use Deploy → New deployment, never edit existing. See Settings setup steps in-app.
-6. **`import_orders` not backfilled** — existing imports before v1.2 have no junction rows. Import Detail for those old batches will show 0 orders. A one-time migration script can fix this if needed.
+1. `settings.import_token` column is dead — never read or written. Harmless.
+2. No HTML email body — plain text only.
+3. No per-send recipient override at send time.
+4. No webhook from Apps Script — bounces not tracked.
+5. Apps Script stale-deploy gotcha — always use Deploy → New deployment.
+6. `import_orders` not backfilled for pre-v1.2 imports — Import Detail for old batches shows 0 orders.
+7. Extension hardcodes `localhost:3001` — needs manual edit to match app port.
 
 ---
 
 ## What To Do Next
 
-1. **Run first production-scale selective send** — pick an import, select orders, send to Fulfillment, verify Client Support alias appears as sender.
-2. **Fill in Apps Script URL + secret in `docker-compose.yml`** — ensures they survive any rebuild.
-3. **Export templates to JSON** — keep a backup copy outside the DB.
-4. **Test Docker on Windows** — copy project, install Docker Desktop, `docker-compose up`.
-
----
-
-## Future Roadmap (Phase 3+)
-
-### Email enhancements
-- HTML email body support + rich text editor
-- Per-send recipient override at send time
-- CC / BCC fields on templates
-- Delivery confirmation / bounce tracking via Apps Script webhook
-
-### Workflow expansions
-- Cron / scheduled sends
-- Multi-template campaigns ("send Template A first, then Template B 3 days later")
-
-### Operational
-- Cloud deployment (Railway/Render — same Dockerfile, ~$5-20/month)
-- Multi-user auth + isolated workspaces
-- Migrate SQLite → PostgreSQL for multi-user
-- Backfill `import_orders` for pre-v1.2 imports
+1. **Merge `feature/v1.3-unified-orders-ui` into main** after testing.
+2. **Fill in `APPS_SCRIPT_URL` + `APPS_SCRIPT_SECRET`** in `docker-compose.yml` so they survive rebuilds.
+3. **Run production-scale selective send** — pick orders, send to Fulfillment, verify alias.
+4. **Export templates + orders to JSON** — keep backups outside the DB.

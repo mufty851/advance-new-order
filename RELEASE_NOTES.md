@@ -32,6 +32,13 @@ A new **Order data** section on the Settings → General page:
 - **Export all orders** — downloads a `orders-export.json` file with every order in the database (backup / migration).
 - **Import orders from JSON** — upload a previously exported file. Deduplication is automatic: orders already in the database are never duplicated; only `last_seen_at` is updated for existing rows.
 
+#### Selection and send (restored and improved)
+- Every row has a **checkbox**; clicking anywhere on the row also toggles selection.
+- **Select all** checkbox in the table header selects/deselects all visible rows.
+- Selection count shown inline ("3 selected") with a "Clear selection" shortcut.
+- **"Send N to Fulfillment"** and **"Send N to Client"** toolbar buttons — disabled with a tooltip until at least one order is selected.
+- Sends work whether or not an import filter is active (new `POST /api/imports/direct-send` endpoint handles the non-import case).
+
 ### How to deploy
 
 ```bash
