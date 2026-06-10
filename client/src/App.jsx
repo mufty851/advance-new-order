@@ -1,14 +1,17 @@
-import { BrowserRouter, Routes, Route, NavLink, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, NavLink, Navigate, useParams } from 'react-router-dom';
 import HomePage from './pages/HomePage';
 import OrdersPage from './pages/OrdersPage';
-import ImportDetailPage from './pages/ImportDetailPage';
 import TemplatesPage from './pages/TemplatesPage';
-import SentToFulfillmentPage from './pages/SentToFulfillmentPage';
-import SentToClientPage from './pages/SentToClientPage';
 import SentEmailsPage from './pages/SentEmailsPage';
 import ExtensionPage from './pages/ExtensionPage';
 import SettingsLayout from './pages/SettingsLayout';
 import SettingsGeneralPage from './pages/SettingsGeneralPage';
+
+// Redirect /imports/:id → /orders?importId=:id
+function ImportDetailRedirect() {
+  const { id } = useParams();
+  return <Navigate to={`/orders?importId=${id}`} replace />;
+}
 
 function Header() {
   const linkClass = ({ isActive }) =>
@@ -46,7 +49,7 @@ export default function App() {
             <Route path="/fulfilled" element={<Navigate to="/orders?fulfillmentStatus=sent" replace />} />
             <Route path="/sent-to-client" element={<Navigate to="/orders?clientStatus=sent" replace />} />
             <Route path="/sent" element={<SentEmailsPage />} />
-            <Route path="/imports/:id" element={<ImportDetailPage />} />
+            <Route path="/imports/:id" element={<ImportDetailRedirect />} />
 
             {/* Settings is now a layout with sub-tabs */}
             <Route path="/settings" element={<SettingsLayout />}>

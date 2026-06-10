@@ -2,6 +2,44 @@
 
 ---
 
+## v1.3.0 — Unified order interface, import tracing, last imported date, order backup
+
+**Branch:** `feature/v1.3-unified-orders-ui`
+**Date:** 2026-06-10
+
+### What's new
+
+#### Import tiles now open All Orders (not a separate page)
+Clicking "View orders →" on any import in the Imports list navigates to **All Orders** filtered to that import batch (`/orders?importId=N`). The `/imports/:id` URL also redirects there automatically — no separate Import Detail page.
+
+A teal banner at the top shows which import is active, when it was imported, and how many orders it contained. Click "Show all orders" to clear the filter.
+
+#### All orders from an import are tracked correctly
+The import filter now uses the `import_orders` junction table instead of `last_import_id`. This means: if an order was in Import #2 and later re-imported in Import #5, it still appears when you filter to Import #2 — even though its "last import" pointer has moved on.
+
+#### "Last Imported" replaces "First Imported" column
+The All Orders table now shows **Last Imported** (`last_seen_at`) — the most recent time each order appeared in any import batch. This updates automatically whenever the same order is scraped again. First imported is still stored in the database but removed from the default view.
+
+Import numbers are shown under each order ID so you can always see which import last touched an order.
+
+#### Stronger color coding (per style guide)
+Left-border indicators now use the full brand ramp (`brand-500`, `purple-500`, `green-500`, `red-500`) instead of the lighter `*-300`/`*-400` variants — clearly visible even on small screens.
+
+When filtering by an import, pending rows are tinted amber so new orders stand out from previously sent ones.
+
+#### Order import / export in Settings
+A new **Order data** section on the Settings → General page:
+- **Export all orders** — downloads a `orders-export.json` file with every order in the database (backup / migration).
+- **Import orders from JSON** — upload a previously exported file. Deduplication is automatic: orders already in the database are never duplicated; only `last_seen_at` is updated for existing rows.
+
+### How to deploy
+
+```bash
+docker compose up --build
+```
+
+---
+
 ## v1.2.1 — Docker data persistence fix
 
 **Branch:** `fix/docker-data-persistence`

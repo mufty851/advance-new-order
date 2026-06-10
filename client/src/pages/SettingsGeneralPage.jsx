@@ -1,7 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 export default function SettingsGeneralPage() {
   const [loaded, setLoaded] = useState(null);
+  const importFileRef = useRef(null);
+  const [importResult, setImportResult] = useState(null);
+  const [importing, setImporting] = useState(false);
+  const [exportingOrders, setExportingOrders] = useState(false);
   const [appsScriptUrl, setAppsScriptUrl] = useState('');
   const [appsScriptSecret, setAppsScriptSecret] = useState('');
   const [saving, setSaving] = useState(false);
@@ -173,6 +177,81 @@ export default function SettingsGeneralPage() {
           </p>
         </div>
       )}
+
+      <div className="card p-5 mt-6">
+        <h2 className="font-semibold mb-1">Order data — import / export</h2>
+        <p className="text-xs text-gray-500 mb-4">
+          Back up all orders to a JSON file, or restore from a previous export.
+          Importing is safe: duplicate orders (matched by Order ID) are never created — only <em>last imported</em> time is updated.
+        </p>
+        <div className="flex flex-wrap gap-3 items-center">
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={exportingOrders}
+            onClick={async () => {
+              setExportingOrders(true);
+              try {
+                const res = await fetch('/api/orders/export');
+                const blob = await res.blob();
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'orders-export.json';
+                a.click();
+                URL.revokeObjectURL(url);
+              } finally {
+                setExportingOrders(false);
+              }
+            }}
+          >
+            {exportingOrders ? 'Exporting…' : 'Export all orders'}
+          </button>
+
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => { setImportResult(null); importFileRef.current?.click(); }}
+          >
+            Import orders from JSON
+          </button>
+          <input
+            ref={importFileRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={async e => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              setImporting(true);
+              setImportResult(null);
+              try {
+                const text = await file.text();
+                const data = JSON.parse(text);
+                const res = await fetch('/api/orders/import', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(data),
+                });
+                const json = await res.json();
+                if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+                setImportResult({ ok: true, msg: `Done — ${json.inserted} new, ${json.updated} updated (${json.total} total).` });
+              } catch (err) {
+                setImportResult({ ok: false, msg: err.message });
+              } finally {
+                setImporting(false);
+              }
+            }}
+          />
+          {importing && <span className="text-sm text-gray-500">Importing…</span>}
+        </div>
+        {importResult && (
+          <div className={`mt-3 text-sm ${importResult.ok ? 'text-green-700' : 'text-red-700'}`}>
+            {importResult.ok ? '✓ ' : '✗ '}{importResult.msg}
+          </div>
+        )}
+      </div>
 
       <div className="card p-5 mt-6">
         <h2 className="font-semibold mb-2">Test connection</h2>

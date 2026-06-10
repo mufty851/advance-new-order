@@ -9,17 +9,41 @@ function formatDate(s) {
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-// Determine row background + left border color based on order stage.
-// Priority: archived → failed → both sent → fulfillment sent only → client sent only → pending
-function rowStyle(o) {
-  if (o.archived_at) return { row: 'bg-gray-50 opacity-60', bar: 'border-l-4 border-gray-300' };
+function formatDateTime(s) {
+  if (!s) return '—';
+  const d = new Date(s.replace(' ', 'T') + (s.includes('Z') ? '' : 'Z'));
+  if (isNaN(d.getTime())) return s;
+  return d.toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+// Row color coding — matches style_guide brand ramp
+function rowStyle(o, isHighlighted) {
+  if (o.archived_at) return {
+    row: 'bg-gray-50 opacity-60',
+    bar: 'border-l-4 border-gray-300',
+  };
   const fs = o.fulfillment_status;
   const cs = o.client_status;
-  if (fs === 'failed' || cs === 'failed') return { row: 'bg-red-50', bar: 'border-l-4 border-red-400' };
-  if (fs === 'sent' && cs === 'sent')     return { row: 'bg-green-50', bar: 'border-l-4 border-green-400' };
-  if (fs === 'sent')                       return { row: 'bg-brand-50', bar: 'border-l-4 border-brand-400' };
-  if (cs === 'sent')                       return { row: 'bg-purple-50', bar: 'border-l-4 border-purple-300' };
-  return { row: 'bg-white', bar: 'border-l-4 border-transparent' };
+  if (fs === 'failed' || cs === 'failed') return {
+    row: isHighlighted ? 'bg-red-100' : 'bg-red-50',
+    bar: 'border-l-4 border-red-500',
+  };
+  if (fs === 'sent' && cs === 'sent') return {
+    row: isHighlighted ? 'bg-green-100' : 'bg-green-50',
+    bar: 'border-l-4 border-green-500',
+  };
+  if (fs === 'sent') return {
+    row: isHighlighted ? 'bg-brand-100' : 'bg-brand-50',
+    bar: 'border-l-4 border-brand-500',
+  };
+  if (cs === 'sent') return {
+    row: isHighlighted ? 'bg-purple-100' : 'bg-purple-50',
+    bar: 'border-l-4 border-purple-500',
+  };
+  return {
+    row: isHighlighted ? 'bg-amber-50' : 'bg-white',
+    bar: 'border-l-4 border-transparent',
+  };
 }
 
 function StatusPill({ status, kind }) {
@@ -47,8 +71,11 @@ const STATUS_PILLS = [
 ];
 
 export default function OrdersPage() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const importId = searchParams.get('importId') ? parseInt(searchParams.get('importId'), 10) : null;
+
   const [orders, setOrders] = useState(null);
+  const [importInfo, setImportInfo] = useState(null);
   const [search, setSearch] = useState('');
   const [submittedSearch, setSubmittedSearch] = useState('');
   const [filters, setFilters] = useState({});
@@ -58,12 +85,22 @@ export default function OrdersPage() {
   const [showArchived, setShowArchived] = useState(false);
   const [archiving, setArchiving] = useState(null);
 
+  // Fetch import metadata when filtering by import
+  useEffect(() => {
+    if (!importId) { setImportInfo(null); return; }
+    fetch(`/api/imports/${importId}`)
+      .then(r => r.ok ? r.json() : null)
+      .then(data => setImportInfo(data))
+      .catch(() => setImportInfo(null));
+  }, [importId]);
+
   const load = useCallback(() => {
     const params = new URLSearchParams(filtersToQuery(filters));
     if (submittedSearch) params.set('search', submittedSearch);
     if (fulfillmentStatus) params.set('fulfillmentStatus', fulfillmentStatus);
     if (clientStatus) params.set('clientStatus', clientStatus);
     if (showArchived) params.set('archived', 'true');
+    if (importId) params.set('importId', importId);
     const url = '/api/orders' + (params.toString() ? `?${params}` : '');
     setOrders(null);
     setError('');
@@ -71,7 +108,7 @@ export default function OrdersPage() {
       .then(r => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))
       .then(setOrders)
       .catch(e => setError(e.message));
-  }, [filters, submittedSearch, fulfillmentStatus, clientStatus, showArchived]);
+  }, [filters, submittedSearch, fulfillmentStatus, clientStatus, showArchived, importId]);
 
   useEffect(load, [load]);
 
@@ -83,6 +120,12 @@ export default function OrdersPage() {
   function setStatusFilter(fs, cs) {
     setFulfillmentStatus(fs);
     setClientStatus(cs);
+  }
+
+  function clearImportFilter() {
+    const next = new URLSearchParams(searchParams);
+    next.delete('importId');
+    setSearchParams(next);
   }
 
   async function toggleArchive(order) {
@@ -127,6 +170,30 @@ export default function OrdersPage() {
         </form>
       </div>
 
+      {/* Import filter banner */}
+      {importId && (
+        <div className="mb-4 px-4 py-3 rounded-xl border border-brand-200 bg-brand-50 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex items-center text-xs font-semibold px-2.5 py-1 rounded-full bg-brand-600 text-white">
+              Import #{importId}
+            </span>
+            {importInfo ? (
+              <span className="text-sm text-gray-700">
+                Imported {formatDateTime(importInfo.imported_at)} — <strong>{importInfo.order_count}</strong> order{importInfo.order_count === 1 ? '' : 's'} in this batch
+              </span>
+            ) : (
+              <span className="text-sm text-gray-500">Showing orders from this import batch</span>
+            )}
+          </div>
+          <button
+            onClick={clearImportFilter}
+            className="text-xs text-brand-700 hover:underline font-medium whitespace-nowrap"
+          >
+            Show all orders
+          </button>
+        </div>
+      )}
+
       {/* Status filter pills */}
       <div className="flex flex-wrap items-center gap-2 mb-3">
         {STATUS_PILLS.map(p => (
@@ -159,12 +226,33 @@ export default function OrdersPage() {
       <FilterBar value={filters} onApply={setFilters} />
 
       {/* Color legend */}
-      <div className="flex flex-wrap gap-3 mb-4 text-xs text-gray-500">
-        <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm border-l-4 border-brand-400 bg-brand-50 inline-block"></span>Fulfillment sent</span>
-        <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm border-l-4 border-purple-300 bg-purple-50 inline-block"></span>Client sent</span>
-        <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm border-l-4 border-green-400 bg-green-50 inline-block"></span>Both sent</span>
-        <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm border-l-4 border-red-400 bg-red-50 inline-block"></span>Failed</span>
-        <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm border-l-4 border-gray-300 bg-gray-50 inline-block"></span>Archived</span>
+      <div className="flex flex-wrap gap-4 mb-4 text-xs text-gray-600">
+        <span className="flex items-center gap-1.5">
+          <span className="w-3 h-3 rounded-sm border-l-4 border-brand-500 bg-brand-50 inline-block"></span>
+          Fulfillment sent
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="w-3 h-3 rounded-sm border-l-4 border-purple-500 bg-purple-50 inline-block"></span>
+          Client sent
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="w-3 h-3 rounded-sm border-l-4 border-green-500 bg-green-50 inline-block"></span>
+          Both sent
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="w-3 h-3 rounded-sm border-l-4 border-red-500 bg-red-50 inline-block"></span>
+          Failed
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="w-3 h-3 rounded-sm border-l-4 border-gray-300 bg-gray-50 inline-block"></span>
+          Archived
+        </span>
+        {importId && (
+          <span className="flex items-center gap-1.5">
+            <span className="w-3 h-3 rounded-sm border-l-4 border-transparent bg-amber-50 border border-amber-200 inline-block"></span>
+            From this import (pending)
+          </span>
+        )}
       </div>
 
       {error && (
@@ -185,7 +273,7 @@ export default function OrdersPage() {
                   <th className="text-left px-3 py-3">Account</th>
                   <th className="text-left px-3 py-3">Vertical</th>
                   <th className="text-left px-3 py-3">Activated</th>
-                  <th className="text-left px-3 py-3">First Imported</th>
+                  <th className="text-left px-3 py-3">Last Imported</th>
                   <th className="text-left px-3 py-3">Fulfillment</th>
                   <th className="text-left px-3 py-3">Client</th>
                   <th className="px-3 py-3 w-10"></th>
@@ -198,12 +286,17 @@ export default function OrdersPage() {
                   </tr>
                 )}
                 {orders.map(o => {
-                  const { row, bar } = rowStyle(o);
+                  const { row, bar } = rowStyle(o, !!importId);
                   return (
                     <tr key={o.matchcraft_order_id} className={`${row} ${bar} transition-colors`}>
                       <td className="px-3 py-3">
                         <div className="font-medium text-gray-900 text-sm">{o.name || '—'}</div>
                         <div className="font-mono text-xs text-gray-400">{o.matchcraft_order_id}</div>
+                        {o.last_import_id && (
+                          <div className="text-xs text-gray-400 mt-0.5">
+                            Import #{o.last_import_id}
+                          </div>
+                        )}
                       </td>
                       <td className="px-3 py-3 text-gray-700">
                         <div className="text-sm">{o.account_name || '—'}</div>
@@ -215,7 +308,9 @@ export default function OrdersPage() {
                           : <span className="text-gray-400 text-xs">—</span>}
                       </td>
                       <td className="px-3 py-3 text-gray-600 text-xs whitespace-nowrap">{o.first_activation_date || '—'}</td>
-                      <td className="px-3 py-3 text-gray-500 text-xs whitespace-nowrap">{formatDate(o.first_imported_at || o.imported_at)}</td>
+                      <td className="px-3 py-3 text-gray-500 text-xs whitespace-nowrap">
+                        {formatDateTime(o.last_seen_at || o.imported_at)}
+                      </td>
                       <td className="px-3 py-3">
                         <StatusPill status={o.fulfillment_status || 'not_sent'} kind="fulfillment" />
                         {o.fulfillment_sent_at && <div className="text-xs text-gray-400 mt-0.5">{formatDate(o.fulfillment_sent_at)}</div>}

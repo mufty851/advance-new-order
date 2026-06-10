@@ -124,8 +124,8 @@ export default function HomePage() {
                         CSV
                       </a>
                     )}
-                    <Link to={`/imports/${b.id}`} className="text-brand-700 hover:underline text-sm font-medium">
-                      View →
+                    <Link to={`/orders?importId=${b.id}`} className="text-brand-700 hover:underline text-sm font-medium">
+                      View orders →
                     </Link>
                   </td>
                 </tr>

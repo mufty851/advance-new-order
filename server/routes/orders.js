@@ -73,7 +73,9 @@ router.get('/', (req, res) => {
     }
   }
   if (req.query.importId) {
-    where.push('o.last_import_id = ?');
+    // Use the junction table so all orders from this import batch appear,
+    // even if they've since been re-imported into a later batch.
+    where.push('EXISTS (SELECT 1 FROM import_orders io WHERE io.import_id = ? AND io.matchcraft_order_id = o.matchcraft_order_id)');
     params.push(parseInt(req.query.importId, 10));
   }
   // archived: 'true' = only archived, 'false' or missing = only active (default)
@@ -129,6 +131,65 @@ router.get('/', (req, res) => {
     res.json(rows);
   } catch (e) {
     console.error('GET /api/orders error:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Export all orders as JSON
+router.get('/export', (req, res) => {
+  try {
+    const rows = db.prepare(`
+      SELECT o.matchcraft_order_id, o.name, o.account_id, o.account_name,
+             o.business_vertical, o.first_activation_date,
+             o.first_imported_at, o.last_seen_at,
+             o.fulfillment_status, o.fulfillment_sent_at,
+             o.client_status, o.client_sent_at,
+             o.archived_at
+      FROM orders o
+      ORDER BY o.last_seen_at DESC
+    `).all();
+    res.setHeader('Content-Disposition', 'attachment; filename="orders-export.json"');
+    res.setHeader('Content-Type', 'application/json');
+    res.json(rows);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Import orders from JSON — deduplicates by matchcraft_order_id, updates last_seen_at
+router.post('/import', (req, res) => {
+  const orders = Array.isArray(req.body) ? req.body : null;
+  if (!orders) return res.status(400).json({ error: 'Body must be a JSON array of orders' });
+
+  const stmt = db.prepare(`
+    INSERT INTO orders (matchcraft_order_id, name, account_id, account_name,
+      business_vertical, first_activation_date, first_imported_at, last_seen_at)
+    VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), CURRENT_TIMESTAMP)
+    ON CONFLICT(matchcraft_order_id) DO UPDATE SET
+      name = COALESCE(excluded.name, name),
+      account_id = COALESCE(excluded.account_id, account_id),
+      account_name = COALESCE(excluded.account_name, account_name),
+      business_vertical = COALESCE(excluded.business_vertical, business_vertical),
+      first_activation_date = COALESCE(excluded.first_activation_date, first_activation_date),
+      last_seen_at = CURRENT_TIMESTAMP
+  `);
+
+  let inserted = 0, updated = 0;
+  const tx = db.transaction(() => {
+    for (const o of orders) {
+      const id = String(o.matchcraft_order_id || o.id || '').trim();
+      if (!id) continue;
+      const exists = db.prepare('SELECT 1 FROM orders WHERE matchcraft_order_id = ?').get(id);
+      stmt.run(id, o.name || null, o.account_id || null, o.account_name || null,
+        o.business_vertical || null, o.first_activation_date || null, o.first_imported_at || null);
+      if (exists) updated++; else inserted++;
+    }
+  });
+
+  try {
+    tx();
+    res.json({ ok: true, inserted, updated, total: inserted + updated });
+  } catch (e) {
     res.status(500).json({ error: e.message });
   }
 });
