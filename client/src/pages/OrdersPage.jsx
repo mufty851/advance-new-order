@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import FilterBar, { filtersToQuery } from '../components/FilterBar';
+import SendModal from '../components/SendModal';
 
 function formatDate(s) {
   if (!s) return '—';
@@ -84,6 +85,17 @@ export default function OrdersPage() {
   const [clientStatus, setClientStatus] = useState(searchParams.get('clientStatus') || '');
   const [showArchived, setShowArchived] = useState(false);
   const [archiving, setArchiving] = useState(null);
+  const [selected, setSelected] = useState(new Set());
+  const [templates, setTemplates] = useState([]);
+  const [sendModal, setSendModal] = useState(null); // null | { kind }
+
+  // Fetch templates once
+  useEffect(() => {
+    fetch('/api/templates')
+      .then(r => r.ok ? r.json() : [])
+      .then(setTemplates)
+      .catch(() => {});
+  }, []);
 
   // Fetch import metadata when filtering by import
   useEffect(() => {
@@ -106,7 +118,7 @@ export default function OrdersPage() {
     setError('');
     fetch(url)
       .then(r => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))
-      .then(setOrders)
+      .then(rows => { setOrders(rows); setSelected(new Set()); })
       .catch(e => setError(e.message));
   }, [filters, submittedSearch, fulfillmentStatus, clientStatus, showArchived, importId]);
 
@@ -126,6 +138,30 @@ export default function OrdersPage() {
     const next = new URLSearchParams(searchParams);
     next.delete('importId');
     setSearchParams(next);
+  }
+
+  const fulfillmentTemplates = templates.filter(t => (t.kind || 'fulfillment') === 'fulfillment');
+  const clientTemplates = templates.filter(t => t.kind === 'client');
+  const someSelected = selected.size > 0;
+  const allVisibleSelected = orders && orders.length > 0 && orders.every(o => selected.has(o.matchcraft_order_id));
+
+  function toggleSelectAll() {
+    if (!orders) return;
+    if (allVisibleSelected) {
+      const next = new Set(selected);
+      orders.forEach(o => next.delete(o.matchcraft_order_id));
+      setSelected(next);
+    } else {
+      const next = new Set(selected);
+      orders.forEach(o => next.add(o.matchcraft_order_id));
+      setSelected(next);
+    }
+  }
+
+  function toggleOne(id) {
+    const next = new Set(selected);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    setSelected(next);
   }
 
   async function toggleArchive(order) {
@@ -262,13 +298,47 @@ export default function OrdersPage() {
 
       {orders && (
         <>
-          <div className="text-xs text-gray-500 mb-2">
-            {orders.length} order{orders.length === 1 ? '' : 's'}{orders.length === 1000 ? ' (first 1,000 shown)' : ''}
+          <div className="flex items-center justify-between mb-2 gap-3 flex-wrap">
+            <span className="text-xs text-gray-500">
+              {orders.length} order{orders.length === 1 ? '' : 's'}{orders.length === 1000 ? ' (first 1,000 shown)' : ''}
+              {someSelected && <span className="ml-2 text-brand-700 font-medium">· {selected.size} selected</span>}
+            </span>
+            <div className="flex gap-2 items-center flex-wrap">
+              {someSelected && (
+                <button className="btn-secondary text-xs py-1.5" onClick={() => setSelected(new Set())}>
+                  Clear selection
+                </button>
+              )}
+              <button
+                className="btn-secondary text-xs py-1.5"
+                disabled={!someSelected || fulfillmentTemplates.length === 0}
+                title={!someSelected ? 'Select orders first' : fulfillmentTemplates.length === 0 ? 'No fulfillment template configured' : ''}
+                onClick={() => setSendModal({ kind: 'fulfillment' })}
+              >
+                Send {someSelected ? selected.size : 0} to Fulfillment
+              </button>
+              <button
+                className="btn-primary text-xs py-1.5"
+                disabled={!someSelected || clientTemplates.length === 0}
+                title={!someSelected ? 'Select orders first' : clientTemplates.length === 0 ? 'No client template configured' : ''}
+                onClick={() => setSendModal({ kind: 'client' })}
+              >
+                Send {someSelected ? selected.size : 0} to Client
+              </button>
+            </div>
           </div>
           <div className="card overflow-hidden">
             <table className="w-full text-sm">
               <thead className="bg-brand-100 text-brand-700 text-xs font-semibold uppercase tracking-wide">
                 <tr>
+                  <th className="px-3 py-3 w-8">
+                    <input
+                      type="checkbox"
+                      checked={allVisibleSelected}
+                      onChange={toggleSelectAll}
+                      className="rounded border-brand-300 text-brand-600 focus:ring-brand-400"
+                    />
+                  </th>
                   <th className="text-left px-3 py-3">Order</th>
                   <th className="text-left px-3 py-3">Account</th>
                   <th className="text-left px-3 py-3">Vertical</th>
@@ -282,13 +352,26 @@ export default function OrdersPage() {
               <tbody className="divide-y divide-brand-100">
                 {orders.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="text-center text-gray-400 py-12 text-sm">No orders found.</td>
+                    <td colSpan={9} className="text-center text-gray-400 py-12 text-sm">No orders found.</td>
                   </tr>
                 )}
                 {orders.map(o => {
+                  const isSelected = selected.has(o.matchcraft_order_id);
                   const { row, bar } = rowStyle(o, !!importId);
                   return (
-                    <tr key={o.matchcraft_order_id} className={`${row} ${bar} transition-colors`}>
+                    <tr
+                      key={o.matchcraft_order_id}
+                      className={`${isSelected ? 'bg-brand-50' : row} ${bar} transition-colors cursor-pointer`}
+                      onClick={() => toggleOne(o.matchcraft_order_id)}
+                    >
+                      <td className="px-3 py-3" onClick={e => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleOne(o.matchcraft_order_id)}
+                          className="rounded border-brand-300 text-brand-600 focus:ring-brand-400"
+                        />
+                      </td>
                       <td className="px-3 py-3">
                         <div className="font-medium text-gray-900 text-sm">{o.name || '—'}</div>
                         <div className="font-mono text-xs text-gray-400">{o.matchcraft_order_id}</div>
@@ -344,6 +427,18 @@ export default function OrdersPage() {
             </table>
           </div>
         </>
+      )}
+      {sendModal && (
+        <SendModal
+          sendUrl="/api/imports/direct-send"
+          statusUrl="/api/imports/direct-send/status"
+          orderIds={Array.from(selected)}
+          orderCount={selected.size}
+          sendKind={sendModal.kind}
+          templates={sendModal.kind === 'fulfillment' ? fulfillmentTemplates : clientTemplates}
+          onClose={() => setSendModal(null)}
+          onComplete={() => { setSendModal(null); setSelected(new Set()); load(); }}
+        />
       )}
     </div>
   );

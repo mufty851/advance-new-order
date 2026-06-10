@@ -211,6 +211,7 @@ function getAppsScriptConfig() {
 }
 
 function recomputeImportStatus(importId) {
+  if (!importId) return;
   // Update imports.{send_status, last_sent_at, sent_count, failed_count} based on
   // the union of `sends` rows tagged with source_import_id = importId AND the
   // import's own order count.
@@ -472,6 +473,59 @@ router.get('/:id/send/status/:jobId', (req, res) => {
     done: job.done,
     errors: job.errors.slice(0, 50),
   });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Direct order send — works without an importId (used by All Orders page).
+// POST /api/imports/direct-send  { orderIds: [...], templateId, kind }
+// GET  /api/imports/direct-send/status/:jobId
+// ─────────────────────────────────────────────────────────────────────────────
+
+router.post('/direct-send', (req, res) => {
+  const templateId = parseInt(req.body && req.body.templateId, 10);
+  if (!Number.isFinite(templateId)) return res.status(400).json({ error: 'templateId required' });
+
+  const orderIds = Array.isArray(req.body && req.body.orderIds) ? req.body.orderIds : null;
+  if (!orderIds || orderIds.length === 0) return res.status(400).json({ error: 'orderIds required' });
+
+  const cfg = getAppsScriptConfig();
+  if (!cfg.url || !cfg.secret) {
+    return res.status(400).json({ error: 'Apps Script URL or secret not configured. Open Settings to set them up.' });
+  }
+
+  const placeholders = orderIds.map(() => '?').join(',');
+  const orders = db.prepare(`
+    SELECT matchcraft_order_id, name, account_id, account_name,
+           business_vertical, first_activation_date
+    FROM orders
+    WHERE matchcraft_order_id IN (${placeholders})
+    ORDER BY account_name ASC, name ASC
+  `).all(...orderIds);
+
+  if (orders.length === 0) return res.status(400).json({ error: 'No matching orders found.' });
+
+  const jobId = ++jobSeq;
+  const job = {
+    id: jobId, importId: null, templateId,
+    total: orders.length, sent: 0, failed: 0,
+    errors: [], done: false, cancelled: false,
+    startedAt: new Date().toISOString(),
+  };
+  jobs.set(jobId, job);
+  runSendJob(job, null, templateId, orders).catch(e => {
+    console.error('direct-send job error:', e);
+    job.done = true;
+    job.errors.push({ orderId: '*', error: String(e && e.message || e) });
+  });
+
+  res.json({ jobId, total: orders.length });
+});
+
+router.get('/direct-send/status/:jobId', (req, res) => {
+  const jobId = parseInt(req.params.jobId, 10);
+  const job = jobs.get(jobId);
+  if (!job) return res.status(404).json({ error: 'Job not found' });
+  res.json({ jobId: job.id, total: job.total, sent: job.sent, failed: job.failed, done: job.done, errors: job.errors.slice(0, 50) });
 });
 
 // Periodically GC done jobs older than ~30 minutes so the map doesn't grow.

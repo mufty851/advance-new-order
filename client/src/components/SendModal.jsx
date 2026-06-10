@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
 
 // Three phases: 'pick' (template picker + confirm), 'progress' (live counter), 'done' (summary).
-// orderIds: optional array of specific order IDs to send (selective send). If null, sends all.
-// sendKind: 'fulfillment' | 'client' — used for modal title copy.
-export default function SendModal({ importId, orderCount, orderIds, sendKind, templates, onClose, onComplete }) {
+// Pass importId for import-scoped sends, OR sendUrl+statusUrl for direct order sends.
+export default function SendModal({ importId, sendUrl, statusUrl, orderCount, orderIds, sendKind, templates, onClose, onComplete }) {
   const defaultTemplate = templates.find(t => t.is_default) || templates[0];
   const [phase, setPhase] = useState('pick');
   const [templateId, setTemplateId] = useState(defaultTemplate?.id || '');
@@ -18,8 +17,10 @@ export default function SendModal({ importId, orderCount, orderIds, sendKind, te
     setError('');
     setRetrying(retry);
     try {
-      const url = retry ? `/api/imports/${importId}/send/retry` : `/api/imports/${importId}/send`;
-      const body = retry ? {} : { templateId, ...(orderIds && orderIds.length ? { orderIds } : {}) };
+      const url = sendUrl
+        ? sendUrl
+        : (retry ? `/api/imports/${importId}/send/retry` : `/api/imports/${importId}/send`);
+      const body = (sendUrl || !retry) ? { templateId, ...(orderIds && orderIds.length ? { orderIds } : {}) } : {};
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -43,7 +44,7 @@ export default function SendModal({ importId, orderCount, orderIds, sendKind, te
     const tick = async () => {
       if (cancelled) return;
       try {
-        const res = await fetch(`/api/imports/${importId}/send/status/${jobId}`);
+        const res = await fetch(statusUrl ? `${statusUrl}/${jobId}` : `/api/imports/${importId}/send/status/${jobId}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const json = await res.json();
         setJob(json);
