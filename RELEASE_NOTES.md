@@ -2,6 +2,45 @@
 
 ---
 
+## v1.2.1 — Docker data persistence fix
+
+**Branch:** `fix/docker-data-persistence`
+**Date:** 2026-06-10
+
+### What's fixed
+
+#### All data now survives container restarts and rebuilds
+
+Previously, `advance.db` was bind-mounted from the host (`./advance.db:/app/advance.db`). If that file didn't exist when you first ran `docker compose up`, Docker silently created it as a **directory**, which corrupted the SQLite open and caused a fresh empty database on every restart.
+
+All data — orders, imports, templates, email log, and settings — is now stored in a named Docker volume (`app_data`) at `/app/data/advance.db` inside the container. Named volumes are managed by Docker itself and persist indefinitely across:
+
+- `docker compose down` + `docker compose up`
+- `docker compose up --build` (image rebuild)
+- Machine reboots
+
+The `DATA_DIR` environment variable controls the path (defaults to the project root for local non-Docker runs, `/app/data` in Docker).
+
+### How to migrate existing data
+
+If you have an existing `advance.db` file on the host that you want to keep:
+
+```bash
+# Copy your existing DB into the new named volume
+docker compose up -d          # start once to create the volume
+docker compose stop
+docker run --rm \
+  -v "$(pwd)/advance.db":/src/advance.db \
+  -v advance-new-order_app_data:/app/data \
+  node:18-slim \
+  cp /src/advance.db /app/data/advance.db
+docker compose up
+```
+
+For a fresh install, just run `docker compose up --build` — no extra steps.
+
+---
+
 ## v1.2.0 — Order UX Polish, Archive, Color Coding, Template Import/Export, Settings Persistence
 
 **Branch:** `feature/v1.2-order-ux-polish`

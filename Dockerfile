@@ -14,6 +14,8 @@ COPY . .
 
 RUN cd client && npm run build
 
-EXPOSE 3001
+RUN mkdir -p /app/data
+
+EXPOSE 3002
 
 CMD ["npm", "run", "server"]
