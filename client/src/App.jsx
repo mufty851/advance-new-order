@@ -4,6 +4,7 @@ import OrdersPage from './pages/OrdersPage';
 import TemplatesPage from './pages/TemplatesPage';
 import SentEmailsPage from './pages/SentEmailsPage';
 import ExtensionPage from './pages/ExtensionPage';
+import MarketsPage from './pages/MarketsPage';
 import SettingsLayout from './pages/SettingsLayout';
 import SettingsGeneralPage from './pages/SettingsGeneralPage';
 
@@ -54,6 +55,7 @@ export default function App() {
             {/* Settings is now a layout with sub-tabs */}
             <Route path="/settings" element={<SettingsLayout />}>
               <Route index element={<SettingsGeneralPage />} />
+              <Route path="markets" element={<MarketsPage />} />
               <Route path="templates" element={<TemplatesPage />} />
               <Route path="extension" element={<ExtensionPage />} />
             </Route>

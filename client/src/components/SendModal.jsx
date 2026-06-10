@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 
 // Three phases: 'pick' (template picker + confirm), 'progress' (live counter), 'done' (summary).
 // Pass importId for import-scoped sends, OR sendUrl+statusUrl for direct order sends.
-export default function SendModal({ importId, sendUrl, statusUrl, orderCount, orderIds, sendKind, templates, onClose, onComplete }) {
+// marketMode=true skips the template picker — each order uses its own market's template.
+export default function SendModal({ importId, sendUrl, statusUrl, orderCount, orderIds, sendKind, templates, marketMode, marketSummary, onClose, onComplete }) {
   const defaultTemplate = templates.find(t => t.is_default) || templates[0];
   const [phase, setPhase] = useState('pick');
   const [templateId, setTemplateId] = useState(defaultTemplate?.id || '');
@@ -20,7 +21,9 @@ export default function SendModal({ importId, sendUrl, statusUrl, orderCount, or
       const url = sendUrl
         ? sendUrl
         : (retry ? `/api/imports/${importId}/send/retry` : `/api/imports/${importId}/send`);
-      const body = (sendUrl || !retry) ? { templateId, ...(orderIds && orderIds.length ? { orderIds } : {}) } : {};
+      const body = (sendUrl || !retry)
+        ? { ...(marketMode ? {} : { templateId }), ...(orderIds && orderIds.length ? { orderIds } : {}) }
+        : {};
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -65,7 +68,7 @@ export default function SendModal({ importId, sendUrl, statusUrl, orderCount, or
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => phase === 'progress' ? null : onClose()}>
       <div className="card max-w-lg w-full p-6 bg-white" onClick={e => e.stopPropagation()}>
-        {phase === 'pick' && (
+        {phase === 'pick' && !marketMode && (
           <>
             <h2 className="text-lg font-bold mb-2">
               Send to {sendKind === 'client' ? 'Client' : 'Fulfillment'}
@@ -104,6 +107,47 @@ export default function SendModal({ importId, sendUrl, statusUrl, orderCount, or
                 disabled={!templateId || recipients.length === 0}
                 onClick={() => start(false)}
               >
+                Send {orderCount} email{orderCount === 1 ? '' : 's'}
+              </button>
+            </div>
+          </>
+        )}
+
+        {phase === 'pick' && marketMode && (
+          <>
+            <h2 className="text-lg font-bold mb-2">Send to Client — Market Mode</h2>
+            <p className="text-sm text-gray-600 mb-3">
+              Each order will be sent to its own market's inbox using that market's template.
+              <strong> {orderCount} email{orderCount === 1 ? '' : 's'}</strong> will be fired.
+            </p>
+            {marketSummary && marketSummary.length > 0 && (
+              <div className="rounded-lg border border-gray-200 overflow-hidden mb-4 max-h-60 overflow-y-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-gray-50 border-b border-gray-200">
+                    <tr>
+                      <th className="text-left px-3 py-2 text-gray-500 font-medium">Order</th>
+                      <th className="text-left px-3 py-2 text-gray-500 font-medium">Market</th>
+                      <th className="text-left px-3 py-2 text-gray-500 font-medium">Template</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {marketSummary.map((row, i) => (
+                      <tr key={i}>
+                        <td className="px-3 py-2 text-gray-700 truncate max-w-[140px]">{row.orderName}</td>
+                        <td className="px-3 py-2">
+                          <span className="inline-flex items-center text-xs font-medium text-brand-700 bg-brand-50 border border-brand-200 rounded-full px-2 py-0.5">{row.marketName}</span>
+                        </td>
+                        <td className="px-3 py-2 text-gray-500">{row.templateName}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {error && <div className="text-red-700 text-sm mb-3">{error}</div>}
+            <div className="flex justify-end gap-2">
+              <button className="btn-secondary" onClick={onClose}>Cancel</button>
+              <button className="btn-primary" onClick={() => start(false)}>
                 Send {orderCount} email{orderCount === 1 ? '' : 's'}
               </button>
             </div>

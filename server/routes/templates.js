@@ -19,6 +19,7 @@ function rowToApi(r) {
     recipients: recipientsArray(r.recipients_json),
     vertical_routing: routing,
     is_default: !!r.is_default,
+    market_id: r.market_id || null,
     created_at: r.created_at,
     updated_at: r.updated_at,
   };
@@ -28,7 +29,7 @@ router.get('/', (req, res) => {
   const kind = (req.query.kind || '').toString();
   let sql = `
     SELECT id, name, kind, subject, body, recipients_json, vertical_routing_json,
-           is_default, created_at, updated_at
+           is_default, market_id, created_at, updated_at
     FROM templates
   `;
   const params = [];
@@ -45,7 +46,7 @@ router.get('/', (req, res) => {
 
 router.get('/export.json', (req, res) => {
   const kind = (req.query.kind || '').toString();
-  let sql = `SELECT id, name, kind, subject, body, recipients_json, vertical_routing_json, is_default FROM templates`;
+  let sql = `SELECT id, name, kind, subject, body, recipients_json, vertical_routing_json, is_default, market_id FROM templates`;
   const params = [];
   if (VALID_KINDS.has(kind)) { sql += ' WHERE kind = ?'; params.push(kind); }
   sql += ' ORDER BY kind ASC, is_default DESC, name ASC';
@@ -130,10 +131,11 @@ function validateInput(b) {
       if (typeof r !== 'string') return 'recipients must be strings';
     }
   } else if (kind === 'client') {
-    // For client templates: vertical_routing is an object keyed by bucket name.
-    // Each bucket: { subject, recipients[], matches[] }
+    // Market-linked client templates use the market's subject/recipients — no vertical_routing needed.
+    if (b.market_id) return null;
+    // Legacy vertical-routing client templates:
     if (!b.vertical_routing || typeof b.vertical_routing !== 'object') {
-      return 'client templates require vertical_routing object';
+      return 'client templates require vertical_routing object (or a market_id)';
     }
     for (const [bucket, m] of Object.entries(b.vertical_routing)) {
       if (!m || typeof m !== 'object') return `vertical_routing[${bucket}] must be an object`;
@@ -166,22 +168,32 @@ function buildInsertFields(b) {
     subject = String(b.subject).trim();
     recipientsJson = JSON.stringify(b.recipients.map(s => String(s).trim()).filter(Boolean));
   } else if (kind === 'client') {
-    // Top-level subject = first bucket's subject (informational), recipients empty.
-    const firstKey = Object.keys(b.vertical_routing)[0];
-    subject = firstKey ? String(b.vertical_routing[firstKey].subject || '').trim() : '';
-    const cleaned = {};
-    for (const [bucket, m] of Object.entries(b.vertical_routing)) {
-      cleaned[bucket] = {
-        subject: String(m.subject).trim(),
-        recipients: m.recipients.map(s => String(s).trim()).filter(Boolean),
-        matches: Array.isArray(m.matches)
-          ? m.matches.map(s => String(s).trim()).filter(Boolean)
-          : [],
-      };
+    if (b.market_id) {
+      // Market-linked: subject + recipients stored directly (mirrored from market for send-time convenience)
+      subject = String(b.subject || '').trim();
+      recipientsJson = JSON.stringify(
+        Array.isArray(b.recipients)
+          ? b.recipients.map(s => String(s).trim()).filter(Boolean)
+          : []
+      );
+    } else {
+      // Legacy vertical-routing
+      const firstKey = Object.keys(b.vertical_routing)[0];
+      subject = firstKey ? String(b.vertical_routing[firstKey].subject || '').trim() : '';
+      const cleaned = {};
+      for (const [bucket, m] of Object.entries(b.vertical_routing)) {
+        cleaned[bucket] = {
+          subject: String(m.subject).trim(),
+          recipients: m.recipients.map(s => String(s).trim()).filter(Boolean),
+          matches: Array.isArray(m.matches)
+            ? m.matches.map(s => String(s).trim()).filter(Boolean)
+            : [],
+        };
+      }
+      routingJson = JSON.stringify(cleaned);
     }
-    routingJson = JSON.stringify(cleaned);
   }
-  return { kind, name, subject, body, recipientsJson, routingJson };
+  return { kind, name, subject, body, recipientsJson, routingJson, marketId: b.market_id || null };
 }
 
 router.post('/', (req, res) => {
@@ -190,9 +202,9 @@ router.post('/', (req, res) => {
   const f = buildInsertFields(req.body);
   try {
     const result = db.prepare(`
-      INSERT INTO templates (name, kind, subject, body, recipients_json, vertical_routing_json, is_default)
-      VALUES (?, ?, ?, ?, ?, ?, 0)
-    `).run(f.name, f.kind, f.subject, f.body, f.recipientsJson, f.routingJson);
+      INSERT INTO templates (name, kind, subject, body, recipients_json, vertical_routing_json, market_id, is_default)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+    `).run(f.name, f.kind, f.subject, f.body, f.recipientsJson, f.routingJson, f.marketId);
     res.json({ id: result.lastInsertRowid, ok: true });
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -209,9 +221,9 @@ router.put('/:id', (req, res) => {
     const result = db.prepare(`
       UPDATE templates
       SET name = ?, kind = ?, subject = ?, body = ?, recipients_json = ?, vertical_routing_json = ?,
-          updated_at = CURRENT_TIMESTAMP
+          market_id = ?, updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
-    `).run(f.name, f.kind, f.subject, f.body, f.recipientsJson, f.routingJson, id);
+    `).run(f.name, f.kind, f.subject, f.body, f.recipientsJson, f.routingJson, f.marketId, id);
     if (result.changes === 0) return res.status(404).json({ error: 'Not found' });
     res.json({ ok: true });
   } catch (e) {

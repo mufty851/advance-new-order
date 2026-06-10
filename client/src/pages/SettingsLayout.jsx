@@ -13,6 +13,7 @@ export default function SettingsLayout() {
       <h1 className="text-2xl font-bold mb-4">Settings</h1>
       <nav className="border-b border-gray-200 mb-6 flex gap-1">
         <NavLink to="/settings" end className={tabClass}>General</NavLink>
+        <NavLink to="/settings/markets" className={tabClass}>Markets</NavLink>
         <NavLink to="/settings/templates" className={tabClass}>Templates</NavLink>
         <NavLink to="/settings/extension" className={tabClass}>Extension</NavLink>
       </nav>

@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import TemplateEditor from '../components/TemplateEditor';
 
 export default function TemplatesPage() {
+  const navigate = useNavigate();
   const [templates, setTemplates] = useState(null);
+  const [markets, setMarkets] = useState([]);
   const [importResult, setImportResult] = useState(null);
   const [importing, setImporting] = useState(false);
   const fileInputRef = useRef(null);
@@ -17,7 +20,10 @@ export default function TemplatesPage() {
       .then(setTemplates)
       .catch(e => setError(e.message));
   }
-  useEffect(load, []);
+  useEffect(() => {
+    load();
+    fetch('/api/markets').then(r => r.ok ? r.json() : []).then(setMarkets).catch(() => {});
+  }, []);
 
   async function makeDefault(id) {
     setBusy(true);
@@ -85,10 +91,11 @@ export default function TemplatesPage() {
 
   const fulfillment = (templates || []).filter(t => t.kind === 'fulfillment' || !t.kind);
   const client = (templates || []).filter(t => t.kind === 'client');
+  const marketMap = Object.fromEntries(markets.map(m => [m.id, m]));
 
-  function renderTable(rows, kindLabel) {
+  function renderFulfillmentTable(rows) {
     if (rows.length === 0) {
-      return <div className="card p-6 text-center text-gray-500 text-sm">No {kindLabel} templates yet.</div>;
+      return <div className="card p-6 text-center text-gray-500 text-sm">No fulfillment templates yet.</div>;
     }
     return (
       <div className="card overflow-hidden">
@@ -96,41 +103,89 @@ export default function TemplatesPage() {
           <thead className="bg-gray-50 text-gray-600 text-xs uppercase tracking-wide">
             <tr>
               <th className="text-left px-4 py-3">Name</th>
-              <th className="text-left px-4 py-3">{kindLabel === 'client' ? 'Verticals' : 'Subject'}</th>
+              <th className="text-left px-4 py-3">Subject</th>
               <th className="text-left px-4 py-3">Recipients</th>
               <th className="text-left px-4 py-3">Default?</th>
               <th className="px-4 py-3"></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
+            {rows.map(t => (
+              <tr key={t.id} className="hover:bg-gray-50">
+                <td className="px-4 py-3 font-medium text-gray-900">{t.name}</td>
+                <td className="px-4 py-3 text-gray-700 text-xs font-mono">{t.subject}</td>
+                <td className="px-4 py-3 text-gray-700 text-xs">
+                  {t.recipients.length === 0 ? <span className="text-amber-700">⚠ none set</span> : `${t.recipients.length} address${t.recipients.length === 1 ? '' : 'es'}`}
+                </td>
+                <td className="px-4 py-3">
+                  {t.is_default ? (
+                    <span className="pill bg-green-100 text-green-800">✓ Default</span>
+                  ) : (
+                    <button className="text-brand-700 hover:underline text-xs" disabled={busy} onClick={() => makeDefault(t.id)}>
+                      Set as default
+                    </button>
+                  )}
+                </td>
+                <td className="px-4 py-3 text-right">
+                  <button className="text-brand-700 hover:underline text-sm" onClick={() => setEditing(t)}>Edit →</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
+  function renderClientTable(rows) {
+    if (rows.length === 0) {
+      return (
+        <div className="card p-6 text-center text-gray-500 text-sm">
+          No client templates yet. Create them from <button className="text-brand-700 underline" onClick={() => navigate('/settings/markets')}>Settings → Markets</button>.
+        </div>
+      );
+    }
+    return (
+      <div className="card overflow-hidden">
+        <table className="w-full text-sm">
+          <thead className="bg-gray-50 text-gray-600 text-xs uppercase tracking-wide">
+            <tr>
+              <th className="text-left px-4 py-3">Name</th>
+              <th className="text-left px-4 py-3">Market</th>
+              <th className="text-left px-4 py-3">Recipient</th>
+              <th className="text-left px-4 py-3">Subject</th>
+              <th className="px-4 py-3"></th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-gray-100">
             {rows.map(t => {
-              const isClient = t.kind === 'client';
-              const verts = isClient && t.vertical_routing ? Object.keys(t.vertical_routing) : [];
-              const totalRecips = isClient
-                ? verts.reduce((sum, v) => sum + (t.vertical_routing[v].recipients?.length || 0), 0)
-                : t.recipients.length;
+              const market = t.market_id ? marketMap[t.market_id] : null;
+              const isMarketLinked = !!t.market_id;
               return (
                 <tr key={t.id} className="hover:bg-gray-50">
                   <td className="px-4 py-3 font-medium text-gray-900">{t.name}</td>
-                  <td className="px-4 py-3 text-gray-700 text-xs">
-                    {isClient
-                      ? (verts.length ? <span>{verts.length} vertical{verts.length === 1 ? '' : 's'}: {verts.join(', ')}</span> : <span className="text-amber-700">⚠ no verticals</span>)
-                      : <span className="font-mono">{t.subject}</span>}
+                  <td className="px-4 py-3 text-xs">
+                    {market
+                      ? <span className="inline-flex items-center gap-1 text-xs font-medium text-brand-700 bg-brand-50 border border-brand-200 rounded-full px-2 py-0.5">{market.name}</span>
+                      : <span className="text-gray-400">—</span>}
                   </td>
-                  <td className="px-4 py-3 text-gray-700 text-xs">
-                    {totalRecips === 0 ? <span className="text-amber-700">⚠ none set</span> : `${totalRecips} address${totalRecips === 1 ? '' : 'es'}`}
+                  <td className="px-4 py-3 text-gray-600 font-mono text-xs">
+                    {market ? market.recipient_email : (t.recipients[0] || <span className="text-amber-700">⚠ none</span>)}
                   </td>
-                  <td className="px-4 py-3">
-                    {t.is_default ? (
-                      <span className="pill bg-green-100 text-green-800">✓ Default</span>
-                    ) : (
-                      <button className="text-brand-700 hover:underline text-xs" disabled={busy} onClick={() => makeDefault(t.id)}>
-                        Set as default
-                      </button>
-                    )}
+                  <td className="px-4 py-3 text-gray-600 text-xs max-w-xs truncate" title={market?.subject_line || t.subject}>
+                    {market ? market.subject_line : t.subject}
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <button className="text-brand-700 hover:underline text-sm" onClick={() => setEditing(t)}>Edit →</button>
+                    {isMarketLinked ? (
+                      <button
+                        className="text-brand-700 hover:underline text-sm"
+                        onClick={() => navigate('/settings/markets')}
+                      >
+                        Edit in Markets →
+                      </button>
+                    ) : (
+                      <button className="text-brand-700 hover:underline text-sm" onClick={() => setEditing(t)}>Edit →</button>
+                    )}
                   </td>
                 </tr>
               );
@@ -192,13 +247,15 @@ export default function TemplatesPage() {
             <h2 className="font-semibold">Fulfillment</h2>
             <button className="btn-secondary text-sm" onClick={() => setEditing('new-fulfillment')}>+ New fulfillment template</button>
           </div>
-          {renderTable(fulfillment, 'fulfillment')}
+          {renderFulfillmentTable(fulfillment)}
 
           <div className="flex items-center justify-between mb-2 mt-8">
-            <h2 className="font-semibold">Client</h2>
-            <button className="btn-primary text-sm" onClick={() => setEditing('new-client')}>+ New client template</button>
+            <div>
+              <h2 className="font-semibold">Client</h2>
+              <p className="text-xs text-gray-500 mt-0.5">Manage client templates from <button className="text-brand-700 underline" onClick={() => navigate('/settings/markets')}>Settings → Markets</button></p>
+            </div>
           </div>
-          {renderTable(client, 'client')}
+          {renderClientTable(client)}
         </>
       )}
     </div>

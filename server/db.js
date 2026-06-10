@@ -111,6 +111,17 @@ db.exec(`CREATE INDEX IF NOT EXISTS idx_sends_source_import ON sends(source_impo
 db.exec(`CREATE INDEX IF NOT EXISTS idx_sends_status ON sends(status)`);
 db.exec(`CREATE INDEX IF NOT EXISTS idx_sends_kind ON sends(kind)`);
 
+db.exec(`
+  CREATE TABLE IF NOT EXISTS markets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    recipient_email TEXT NOT NULL,
+    subject_line TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+`);
+
 // Migrations: additive ALTER TABLE for installs that predate any later columns.
 function ensureColumn(table, col, type) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all();
@@ -145,6 +156,8 @@ try {
   ensureColumn('sends', 'attachment_size', 'INTEGER');
   ensureColumn('sends', 'attachment_mime', 'TEXT');
   ensureColumn('sends', 'vertical_used', 'TEXT');
+  ensureColumn('orders', 'market_id', 'INTEGER REFERENCES markets(id) ON DELETE SET NULL');
+  ensureColumn('templates', 'market_id', 'INTEGER REFERENCES markets(id) ON DELETE SET NULL');
 } catch (e) {
   console.error('schema migration warning (non-fatal):', e.message);
 }

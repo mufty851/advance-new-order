@@ -87,14 +87,13 @@ export default function OrdersPage() {
   const [archiving, setArchiving] = useState(null);
   const [selected, setSelected] = useState(new Set());
   const [templates, setTemplates] = useState([]);
+  const [markets, setMarkets] = useState([]);
   const [sendModal, setSendModal] = useState(null); // null | { kind }
 
-  // Fetch templates once
+  // Fetch templates + markets once
   useEffect(() => {
-    fetch('/api/templates')
-      .then(r => r.ok ? r.json() : [])
-      .then(setTemplates)
-      .catch(() => {});
+    fetch('/api/templates').then(r => r.ok ? r.json() : []).then(setTemplates).catch(() => {});
+    fetch('/api/markets').then(r => r.ok ? r.json() : []).then(setMarkets).catch(() => {});
   }, []);
 
   // Fetch import metadata when filtering by import
@@ -176,6 +175,17 @@ export default function OrdersPage() {
     } finally {
       setArchiving(null);
     }
+  }
+
+  const marketMap = Object.fromEntries(markets.map(m => [m.id, m]));
+
+  async function assignMarket(orderId, marketId) {
+    await fetch(`/api/orders/${encodeURIComponent(orderId)}/market`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ market_id: marketId || null }),
+    });
+    load();
   }
 
   const activePill =
@@ -319,9 +329,29 @@ export default function OrdersPage() {
               </button>
               <button
                 className="btn-primary text-xs py-1.5"
-                disabled={!someSelected || clientTemplates.length === 0}
-                title={!someSelected ? 'Select orders first' : clientTemplates.length === 0 ? 'No client template configured' : ''}
-                onClick={() => setSendModal({ kind: 'client' })}
+                disabled={!someSelected}
+                title={!someSelected ? 'Select orders first' : ''}
+                onClick={() => {
+                  if (!someSelected || !orders) return;
+                  const selectedOrders = orders.filter(o => selected.has(o.matchcraft_order_id));
+                  // Validate: all selected orders must have a market assigned
+                  const noMarket = selectedOrders.filter(o => !o.market_id);
+                  if (noMarket.length > 0) {
+                    alert(`${noMarket.length} order${noMarket.length > 1 ? 's' : ''} have no market assigned:\n\n${noMarket.map(o => `• ${o.name || o.matchcraft_order_id}`).join('\n')}\n\nAssign a market using the Market dropdown on each order row, then try again.`);
+                    return;
+                  }
+                  // Validate: each order's market must have a client template
+                  const noTemplate = selectedOrders.filter(o => {
+                    const market = marketMap[o.market_id];
+                    return !market || !market.template_id;
+                  });
+                  if (noTemplate.length > 0) {
+                    const names = [...new Set(noTemplate.map(o => marketMap[o.market_id]?.name || `Market #${o.market_id}`))];
+                    alert(`${noTemplate.length} order${noTemplate.length > 1 ? 's' : ''} belong to markets with no client template:\n\n${names.map(n => `• ${n}`).join('\n')}\n\nCreate a template for each market in Settings → Markets, then try again.`);
+                    return;
+                  }
+                  setSendModal({ kind: 'client', selectedOrders });
+                }}
               >
                 Send {someSelected ? selected.size : 0} to Client
               </button>
@@ -344,6 +374,7 @@ export default function OrdersPage() {
                   <th className="text-left px-3 py-3">Vertical</th>
                   <th className="text-left px-3 py-3">Activated</th>
                   <th className="text-left px-3 py-3">Last Imported</th>
+                  <th className="text-left px-3 py-3">Market</th>
                   <th className="text-left px-3 py-3">Fulfillment</th>
                   <th className="text-left px-3 py-3">Client</th>
                   <th className="px-3 py-3 w-10"></th>
@@ -352,7 +383,7 @@ export default function OrdersPage() {
               <tbody className="divide-y divide-brand-100">
                 {orders.length === 0 && (
                   <tr>
-                    <td colSpan={9} className="text-center text-gray-400 py-12 text-sm">No orders found.</td>
+                    <td colSpan={10} className="text-center text-gray-400 py-12 text-sm">No orders found.</td>
                   </tr>
                 )}
                 {orders.map(o => {
@@ -394,6 +425,18 @@ export default function OrdersPage() {
                       <td className="px-3 py-3 text-gray-500 text-xs whitespace-nowrap">
                         {formatDateTime(o.last_seen_at || o.imported_at)}
                       </td>
+                      <td className="px-3 py-3" onClick={e => e.stopPropagation()}>
+                        <select
+                          className="text-xs border border-gray-200 rounded-lg px-2 py-1 bg-white text-gray-700 focus:outline-none focus:ring-1 focus:ring-brand-400 min-w-[110px]"
+                          value={o.market_id || ''}
+                          onChange={e => assignMarket(o.matchcraft_order_id, e.target.value ? parseInt(e.target.value) : null)}
+                        >
+                          <option value="">— None —</option>
+                          {markets.map(m => (
+                            <option key={m.id} value={m.id}>{m.name}</option>
+                          ))}
+                        </select>
+                      </td>
                       <td className="px-3 py-3">
                         <StatusPill status={o.fulfillment_status || 'not_sent'} kind="fulfillment" />
                         {o.fulfillment_sent_at && <div className="text-xs text-gray-400 mt-0.5">{formatDate(o.fulfillment_sent_at)}</div>}
@@ -430,12 +473,18 @@ export default function OrdersPage() {
       )}
       {sendModal && (
         <SendModal
-          sendUrl="/api/imports/direct-send"
-          statusUrl="/api/imports/direct-send/status"
+          sendUrl={sendModal.kind === 'client' ? '/api/imports/market-send' : '/api/imports/direct-send'}
+          statusUrl={sendModal.kind === 'client' ? '/api/imports/market-send/status' : '/api/imports/direct-send/status'}
           orderIds={Array.from(selected)}
           orderCount={selected.size}
           sendKind={sendModal.kind}
           templates={sendModal.kind === 'fulfillment' ? fulfillmentTemplates : clientTemplates}
+          marketMode={sendModal.kind === 'client'}
+          marketSummary={sendModal.kind === 'client' ? (sendModal.selectedOrders || []).map(o => ({
+            orderName: o.name || o.matchcraft_order_id,
+            marketName: marketMap[o.market_id]?.name || '—',
+            templateName: marketMap[o.market_id]?.template_name || '—',
+          })) : null}
           onClose={() => setSendModal(null)}
           onComplete={() => { setSendModal(null); setSelected(new Set()); load(); }}
         />

@@ -476,6 +476,116 @@ router.get('/:id/send/status/:jobId', (req, res) => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Market-based client send — each order uses the template linked to its market.
+// POST /api/imports/market-send  { orderIds: [...] }
+// GET  /api/imports/market-send/status/:jobId
+// ─────────────────────────────────────────────────────────────────────────────
+
+router.post('/market-send', (req, res) => {
+  const orderIds = Array.isArray(req.body && req.body.orderIds) ? req.body.orderIds : null;
+  if (!orderIds || orderIds.length === 0) return res.status(400).json({ error: 'orderIds required' });
+
+  const cfg = getAppsScriptConfig();
+  if (!cfg.url || !cfg.secret) {
+    return res.status(400).json({ error: 'Apps Script URL or secret not configured. Open Settings to set them up.' });
+  }
+
+  const placeholders = orderIds.map(() => '?').join(',');
+  const orders = db.prepare(`
+    SELECT o.matchcraft_order_id, o.name, o.account_id, o.account_name,
+           o.business_vertical, o.first_activation_date, o.market_id,
+           t.id AS template_id, t.name AS template_name,
+           t.subject AS template_subject, t.body AS template_body,
+           t.recipients_json AS template_recipients_json
+    FROM orders o
+    LEFT JOIN templates t ON t.market_id = o.market_id AND t.kind = 'client'
+    WHERE o.matchcraft_order_id IN (${placeholders})
+    ORDER BY o.account_name ASC, o.name ASC
+  `).all(...orderIds);
+
+  if (orders.length === 0) return res.status(400).json({ error: 'No matching orders found.' });
+
+  // Validate all orders have a market + template before starting
+  const missing = orders.filter(o => !o.market_id || !o.template_id);
+  if (missing.length > 0) {
+    return res.status(400).json({ error: `${missing.length} order(s) are missing a market or client template.` });
+  }
+
+  const jobId = ++jobSeq;
+  const job = {
+    id: jobId, importId: null, templateId: null,
+    total: orders.length, sent: 0, failed: 0,
+    errors: [], done: false, cancelled: false,
+    startedAt: new Date().toISOString(),
+  };
+  jobs.set(jobId, job);
+
+  // Run per-order sends asynchronously with per-order template
+  (async () => {
+    const insertSend = db.prepare(`
+      INSERT INTO sends (
+        matchcraft_order_id, order_name, account_id, account_name,
+        business_vertical, first_activation_date,
+        template_id, template_name, recipients, subject, body,
+        status, apps_script_response, sent_at, source_import_id, kind
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'client')
+    `);
+
+    for (const order of orders) {
+      if (job.cancelled) break;
+      const recipients = recipientsArray(order.template_recipients_json);
+      const subject = renderTemplate(order.template_subject, order);
+      const body = renderTemplate(order.template_body, order);
+
+      let status = 'failed';
+      let response = '';
+      let sentAt = null;
+
+      try {
+        const r = await sendOne({ url: cfg.url, secret: cfg.secret, recipients, subject, body });
+        if (r.ok) { status = 'sent'; sentAt = new Date().toISOString(); }
+        else { job.errors.push({ orderId: order.matchcraft_order_id, error: r.error || 'unknown error' }); }
+        response = JSON.stringify(r);
+      } catch (e) {
+        status = 'failed';
+        response = String(e && e.message || e);
+        job.errors.push({ orderId: order.matchcraft_order_id, error: response });
+      }
+
+      try {
+        insertSend.run(
+          order.matchcraft_order_id, order.name, order.account_id, order.account_name,
+          order.business_vertical, order.first_activation_date,
+          order.template_id, order.template_name, recipients.join(','), subject, body,
+          status, response, sentAt, null
+        );
+      } catch (e) { console.error('market-send insert row failed:', e); }
+
+      try {
+        db.prepare(`UPDATE orders SET client_status = ?, client_sent_at = ? WHERE matchcraft_order_id = ?`)
+          .run(status, sentAt, order.matchcraft_order_id);
+      } catch (e) { console.error('market-send status update failed:', e); }
+
+      if (status === 'sent') job.sent++; else job.failed++;
+    }
+    job.done = true;
+  })().catch(e => {
+    console.error('market-send job error:', e);
+    job.done = true;
+    job.errors.push({ orderId: '*', error: String(e && e.message || e) });
+  });
+
+  res.json({ jobId, total: orders.length });
+});
+
+router.get('/market-send/status/:jobId', (req, res) => {
+  const jobId = parseInt(req.params.jobId, 10);
+  const job = jobs.get(jobId);
+  if (!job) return res.status(404).json({ error: 'Job not found' });
+  res.json({ jobId: job.id, total: job.total, sent: job.sent, failed: job.failed, done: job.done, errors: job.errors.slice(0, 50) });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Direct order send — works without an importId (used by All Orders page).
 // POST /api/imports/direct-send  { orderIds: [...], templateId, kind }
 // GET  /api/imports/direct-send/status/:jobId

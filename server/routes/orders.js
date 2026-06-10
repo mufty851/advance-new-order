@@ -116,7 +116,7 @@ router.get('/', (req, res) => {
     SELECT o.matchcraft_order_id, o.name, o.account_id, o.account_name,
            o.business_vertical, o.first_activation_date,
            o.last_import_id, o.first_imported_at, o.last_seen_at,
-           o.archived_at,
+           o.archived_at, o.market_id,
            i.imported_at,
            ${STATUS_SELECT}
     FROM orders o
@@ -189,6 +189,18 @@ router.post('/import', (req, res) => {
   try {
     tx();
     res.json({ ok: true, inserted, updated, total: inserted + updated });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.patch('/:id/market', (req, res) => {
+  const id = String(req.params.id);
+  const marketId = req.body.market_id != null ? Number(req.body.market_id) || null : null;
+  try {
+    const r = db.prepare(`UPDATE orders SET market_id = ? WHERE matchcraft_order_id = ?`).run(marketId, id);
+    if (r.changes === 0) return res.status(404).json({ error: 'Order not found' });
+    res.json({ ok: true });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }

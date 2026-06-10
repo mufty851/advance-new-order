@@ -11,6 +11,7 @@ app.use('/api/settings', require('./routes/settings'));
 app.use('/api/imports', require('./routes/imports'));
 app.use('/api/orders', require('./routes/orders'));
 app.use('/api/templates', require('./routes/templates'));
+app.use('/api/markets', require('./routes/markets'));
 app.use('/api/sends', require('./routes/sends'));
 app.use('/api/apps-script', require('./routes/appsscript'));
 app.use('/api/extension', require('./routes/extension'));
