@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 export default function SettingsGeneralPage() {
   const [loaded, setLoaded] = useState(null);
   const importFileRef = useRef(null);
+  const [confirmClearImports, setConfirmClearImports] = useState(false);
+  const [clearingImports, setClearingImports] = useState(false);
+  const [clearImportsMsg, setClearImportsMsg] = useState('');
   const [importResult, setImportResult] = useState(null);
   const [importing, setImporting] = useState(false);
   const [exportingOrders, setExportingOrders] = useState(false);
@@ -98,6 +101,20 @@ export default function SettingsGeneralPage() {
       setTesting(false);
     }
   }
+
+  const clearAllImports = useCallback(async () => {
+    setClearingImports(true);
+    try {
+      const res = await fetch('/api/imports', { method: 'DELETE' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setConfirmClearImports(false);
+      setClearImportsMsg('All import entries removed. Orders are preserved.');
+    } catch (e) {
+      alert('Failed: ' + e.message);
+    } finally {
+      setClearingImports(false);
+    }
+  }, []);
 
   if (!loaded) return <div className="text-gray-500 text-sm">Loading…</div>;
 
@@ -254,6 +271,23 @@ export default function SettingsGeneralPage() {
       </div>
 
       <div className="card p-5 mt-6">
+        <h2 className="font-semibold mb-1">Import entries</h2>
+        <p className="text-xs text-gray-500 mb-4">
+          Remove all import batch records from the Imports list. <strong>Orders are not deleted</strong> — they remain in All Orders and the Email Log.
+        </p>
+        <button
+          type="button"
+          className="btn-danger"
+          onClick={() => { setClearImportsMsg(''); setConfirmClearImports(true); }}
+        >
+          Clear all import entries
+        </button>
+        {clearImportsMsg && (
+          <div className="mt-3 text-sm text-green-700">✓ {clearImportsMsg}</div>
+        )}
+      </div>
+
+      <div className="card p-5 mt-6">
         <h2 className="font-semibold mb-2">Test connection</h2>
         <p className="text-xs text-gray-500 mb-3">
           Sends a tiny test email through your Apps Script web app. Use this after saving the URL + secret.
@@ -276,6 +310,23 @@ export default function SettingsGeneralPage() {
           </div>
         )}
       </div>
+      {confirmClearImports && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => !clearingImports && setConfirmClearImports(false)}>
+          <div className="card max-w-md w-full p-6 bg-white" onClick={e => e.stopPropagation()}>
+            <h2 className="text-lg font-bold mb-2">Clear all import entries?</h2>
+            <p className="text-sm text-gray-700 mb-1">This removes all import batch records from the Imports list.</p>
+            <p className="text-sm text-gray-700 mb-4">
+              <strong>Orders are not deleted</strong> — they remain in All Orders and the Email Log.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button className="btn-secondary" disabled={clearingImports} onClick={() => setConfirmClearImports(false)}>Cancel</button>
+              <button className="btn-danger" disabled={clearingImports} onClick={clearAllImports}>
+                {clearingImports ? 'Clearing…' : 'Clear all imports'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

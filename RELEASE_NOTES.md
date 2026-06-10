@@ -2,6 +2,51 @@
 
 ---
 
+## v1.5.0 — Send flow improvements, file attachments, imports UX
+
+**Branch:** `feature/v1.5-ux-send-flow-improvements`
+**Date:** 2026-06-10
+
+### What's new
+
+#### Send flow guards
+- **Send to Fulfillment** is now blocked if any selected order has already been sent to fulfillment — prevents accidental duplicates. An alert lists the already-sent orders.
+- **Send to Client** is blocked if fulfillment has not yet been sent for any selected order. The alert lists which orders are not ready so you can resolve them before retrying.
+
+#### File attachments on client sends
+The "Send to Client" modal now includes a file picker. Attach your recommendation PDF or any file up to 10 MB — it is base64-encoded in the browser and forwarded through Apps Script as a Gmail attachment.
+
+If you try to send without a file, a yellow warning banner appears with two choices: **Go back and attach** or **Send anyway** (for cases where no attachment is needed).
+
+> **Requires Apps Script redeploy** — the updated script in `docs/apps-script.gs` adds attachment handling. Use `Deploy → New deployment` to get a fresh URL.
+
+#### Editable subject / body before sending
+The client send modal has a collapsible **Edit message before sending** section. Leave it blank to use each market's default template. Fill it in to override the subject and/or body for the entire batch.
+
+#### Orders table UI polish
+- Unified filter pills row — the old separate status filter row and color legend have been merged into a single row of clickable color-coded pills.
+- Table alignment fixed: multi-line cells use `align-top`, single-line cells use `align-middle`. Consistent `py-2.5` row padding.
+
+#### Archive UX improvements
+- The **Archived** filter pill now shows a live count badge so you know at a glance how many orders are archived.
+- In archived view, the unarchive action is a labeled **Unarchive** button (not just a small icon) — easier to spot and click.
+
+#### Imports refactoring
+- **Removed:** "Clear All Imports" button from the Imports (Home) page.
+- **Added:** Per-row **Remove** button on each import entry. Click to remove just that import batch record — a confirmation dialog explains that orders are not deleted. A toast notification confirms the deletion.
+- **Moved:** "Clear All Import Entries" is now in **Settings → General** under a dedicated section, with a confirmation modal.
+- **Fixed:** Both clear operations now only remove import records (`imports` + `import_orders` tables). **Orders are never deleted** — they remain in All Orders and the Email Log.
+
+### How to deploy
+
+```bash
+docker compose up --build
+```
+
+Redeploy Apps Script via `Deploy → New deployment` if you want attachment support, then update the URL in Settings.
+
+---
+
 ## v1.4.0 — Market-based client send flow
 
 **Branch:** `feature/v1.4-market-based-client-send`

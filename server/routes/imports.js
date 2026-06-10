@@ -109,18 +109,32 @@ router.get('/', (req, res) => {
   res.json(rows);
 });
 
+// DELETE /api/imports — removes ALL import entries only (orders are preserved).
+// Used from Settings page. Resets import autoincrement counter.
 router.delete('/', (req, res) => {
-  // Wipes imports + orders. Preserves sends (audit log) — that's the whole point.
   try {
     db.transaction(() => {
-      db.exec('DELETE FROM orders');
+      db.exec('DELETE FROM import_orders');
       db.exec('DELETE FROM imports');
-      // Reset autoincrement counters so next import starts at #1 again.
-      db.exec("DELETE FROM sqlite_sequence WHERE name IN ('imports', 'orders')");
+      db.exec("DELETE FROM sqlite_sequence WHERE name = 'imports'");
     })();
     res.json({ ok: true });
   } catch (e) {
     console.error('DELETE /api/imports error:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// DELETE /api/imports/:id — removes a single import entry only (orders are preserved).
+router.delete('/:id', (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isFinite(id)) return res.status(400).json({ error: 'Invalid id' });
+  try {
+    const r = db.prepare('DELETE FROM imports WHERE id = ?').run(id);
+    if (r.changes === 0) return res.status(404).json({ error: 'Import not found' });
+    db.prepare('DELETE FROM import_orders WHERE import_id = ?').run(id);
+    res.json({ ok: true });
+  } catch (e) {
     res.status(500).json({ error: e.message });
   }
 });
@@ -484,6 +498,9 @@ router.get('/:id/send/status/:jobId', (req, res) => {
 router.post('/market-send', (req, res) => {
   const orderIds = Array.isArray(req.body && req.body.orderIds) ? req.body.orderIds : null;
   if (!orderIds || orderIds.length === 0) return res.status(400).json({ error: 'orderIds required' });
+  const attachment = (req.body.attachment && req.body.attachment.base64 && req.body.attachment.name) ? req.body.attachment : null;
+  const subjectOverride = (req.body.subjectOverride && String(req.body.subjectOverride).trim()) || null;
+  const bodyOverride = (req.body.bodyOverride && String(req.body.bodyOverride).trim()) || null;
 
   const cfg = getAppsScriptConfig();
   if (!cfg.url || !cfg.secret) {
@@ -534,15 +551,17 @@ router.post('/market-send', (req, res) => {
     for (const order of orders) {
       if (job.cancelled) break;
       const recipients = recipientsArray(order.template_recipients_json);
-      const subject = renderTemplate(order.template_subject, order);
-      const body = renderTemplate(order.template_body, order);
+      const subject = subjectOverride ? renderTemplate(subjectOverride, order) : renderTemplate(order.template_subject, order);
+      const body = bodyOverride ? renderTemplate(bodyOverride, order) : renderTemplate(order.template_body, order);
 
       let status = 'failed';
       let response = '';
       let sentAt = null;
 
       try {
-        const r = await sendOne({ url: cfg.url, secret: cfg.secret, recipients, subject, body });
+        const sendPayload = { url: cfg.url, secret: cfg.secret, recipients, subject, body };
+        if (attachment) sendPayload.attachment = attachment;
+        const r = await sendOne(sendPayload);
         if (r.ok) { status = 'sent'; sentAt = new Date().toISOString(); }
         else { job.errors.push({ orderId: order.matchcraft_order_id, error: r.error || 'unknown error' }); }
         response = JSON.stringify(r);

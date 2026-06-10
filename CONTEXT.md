@@ -328,7 +328,18 @@ volumes:
 
 ## Current Status
 
-### v1.4.0 — Current ✅
+### v1.5.0 — Current ✅
+
+**Branch:** `feature/v1.5-ux-send-flow-improvements`
+
+- **Send flow guards** — "Send to Fulfillment" blocked if any selected order already has `fulfillment_status = 'sent'`. "Send to Client" blocked if fulfillment not yet sent for any selected order (shows which orders are not ready).
+- **Client send modal** — file attachment (base64, 10 MB limit, warns if no file attached before sending). Optional subject/body override for the whole batch. Per-order routing table shown before sending.
+- **Orders table UI** — `align-top` for multi-line cells, consistent `py-2.5` padding. Filter pills and color legend merged into a single row of clickable color-coded pills (`COLOR_FILTERS` array).
+- **Archive UX** — archived count badge on the "Archived" filter pill. In archived view, the unarchive action is a labeled `Unarchive` button instead of a bare icon.
+- **Imports** — "Clear All Imports" removed from HomePage. Per-row "Remove" button on each import entry (with confirmation + toast). "Clear All Import Entries" moved to Settings → General. Both operations now only remove import records — **orders are never deleted**.
+- **Backend** — `DELETE /api/imports` only wipes `import_orders` + `imports` (not orders). New `DELETE /api/imports/:id` removes a single import entry, preserving all orders.
+
+### v1.4.0 — DONE ✅
 
 **Branch:** `feature/v1.4-market-based-client-send`
 
@@ -395,8 +406,9 @@ volumes:
 
 ## What To Do Next
 
-1. **Merge `feature/v1.4-market-based-client-send` into main** after testing.
+1. **Merge `feature/v1.5-ux-send-flow-improvements` into main** after testing (includes all v1.4 + v1.5 changes).
 2. **Create markets + templates** in Settings → Markets for each client market (Calgary, Edmonton, etc.).
+3. **Deploy updated Apps Script** — v1.5 adds attachment support; redeploy via `Deploy → New deployment` and paste the new URL into Settings.
 3. **Assign markets to existing orders** via the Market dropdown on All Orders.
 4. **API-based market auto-assignment** (v1.5) — automatically assign market_id based on order data via API calls, eliminating the manual dropdown step.
 5. **Fill in `APPS_SCRIPT_URL` + `APPS_SCRIPT_SECRET`** in `docker-compose.yml` so they survive rebuilds.
