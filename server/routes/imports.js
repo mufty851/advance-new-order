@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const db = require('../db');
 const { renderTemplate, sendOne, recipientsArray } = require('../emailService');
+const { pullMarketsForOrders } = require('../marketSync');
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Imports basics: POST (extension push), GET list, GET detail, CSV export, DELETE all.
@@ -92,6 +93,9 @@ router.post('/', (req, res) => {
       orphanCount: orphans.length,
       orphans: orphans.slice(0, 20),
     });
+    // Fire-and-forget: populate market_id for all imported orders in the background.
+    // Only runs if ROAR credentials are configured in Settings.
+    pullMarketsForOrders(cleaned.map(o => o.id)).catch(() => {});
   } catch (e) {
     console.error('POST /api/imports error:', e);
     res.status(500).json({ error: e.message });

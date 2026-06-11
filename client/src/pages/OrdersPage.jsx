@@ -235,7 +235,7 @@ export default function OrdersPage() {
     : '';
 
   return (
-    <div className="max-w-7xl mx-auto px-6 py-8">
+    <div className="max-w-[1400px] mx-auto px-6 py-8">
       {/* Header */}
       <div className="flex items-center justify-between mb-4 gap-4 flex-wrap">
         <div>
@@ -352,7 +352,7 @@ export default function OrdersPage() {
                   <th className="text-left px-3 py-3 min-w-[120px]">Vertical</th>
                   <th className="text-left px-3 py-3 w-24">Activated</th>
                   <th className="text-left px-3 py-3 w-36">Last Imported</th>
-                  <th className="text-left px-3 py-3 w-32">Market</th>
+                  <th className="text-left px-3 py-3 w-44">Market</th>
                   <th className="text-left px-3 py-3 w-28">Fulfillment</th>
                   <th className="text-left px-3 py-3 w-28">Client</th>
                   <th className="px-3 py-3 w-16 text-right">Actions</th>
@@ -412,13 +412,14 @@ export default function OrdersPage() {
                       {/* Market */}
                       <td className="px-3 py-2.5 align-middle" onClick={e => e.stopPropagation()}>
                         <select
-                          className="text-xs border border-gray-200 rounded-lg px-2 py-1 bg-white text-gray-700 focus:outline-none focus:ring-1 focus:ring-brand-400 w-full max-w-[120px]"
+                          className="text-xs border border-gray-200 rounded-lg px-2 py-1 bg-white text-gray-700 focus:outline-none focus:ring-1 focus:ring-brand-400 w-full"
                           value={o.market_id || ''}
                           onChange={e => assignMarket(o.matchcraft_order_id, e.target.value ? parseInt(e.target.value) : null)}
                         >
                           <option value="">— None —</option>
                           {markets.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
                         </select>
+
                       </td>
 
                       {/* Fulfillment */}

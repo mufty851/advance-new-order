@@ -158,6 +158,10 @@ try {
   ensureColumn('sends', 'vertical_used', 'TEXT');
   ensureColumn('orders', 'market_id', 'INTEGER REFERENCES markets(id) ON DELETE SET NULL');
   ensureColumn('templates', 'market_id', 'INTEGER REFERENCES markets(id) ON DELETE SET NULL');
+  ensureColumn('settings', 'roar_client_id', 'TEXT');
+  ensureColumn('settings', 'roar_user', 'TEXT');
+  ensureColumn('settings', 'roar_password', 'TEXT');
+  ensureColumn('settings', 'roar_env', "TEXT DEFAULT 'production'");
 } catch (e) {
   console.error('schema migration warning (non-fatal):', e.message);
 }

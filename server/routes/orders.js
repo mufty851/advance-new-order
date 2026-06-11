@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../db');
+const { pullMarketsForOrders, roarRequest, extractMarketName } = require('../marketSync');
 
 const ALLOWED_SORT = new Set([
   'name', 'account_id', 'account_name',
@@ -189,6 +190,42 @@ router.post('/import', (req, res) => {
   try {
     tx();
     res.json({ ok: true, inserted, updated, total: inserted + updated });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Debug: fetch a single account from ROAR and return the raw result so you can
+// see what fields are available (including the market/organization field name).
+router.post('/roar-debug', async (req, res) => {
+  const { accountId } = req.body || {};
+  if (!accountId) return res.status(400).json({ error: 'accountId required' });
+  const settings = db.prepare('SELECT * FROM settings WHERE id = 1').get();
+  if (!settings?.roar_client_id) return res.status(400).json({ error: 'ROAR credentials not configured' });
+  const creds = { clientId: settings.roar_client_id, user: settings.roar_user, password: settings.roar_password, env: settings.roar_env || 'production' };
+  try {
+    const data = await roarRequest({
+      operations: [{ operator: 'getConnectAccount', operands: { account: { operator: 'READ', id: parseInt(accountId, 10), orders: [{ operator: 'READ' }] } } }]
+    }, creds);
+    res.json(data);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Manually re-sync market names for a set of orders (same logic as auto-sync on import).
+router.post('/pull-markets', async (req, res) => {
+  const { orderIds } = req.body || {};
+  if (!Array.isArray(orderIds) || orderIds.length === 0) {
+    return res.status(400).json({ error: 'orderIds must be a non-empty array' });
+  }
+  const settings = db.prepare('SELECT * FROM settings WHERE id = 1').get();
+  if (!settings?.roar_client_id || !settings?.roar_user || !settings?.roar_password) {
+    return res.status(400).json({ error: 'ROAR API credentials not configured. Go to Settings → General to add them.' });
+  }
+  try {
+    await pullMarketsForOrders(orderIds);
+    res.json({ ok: true });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }

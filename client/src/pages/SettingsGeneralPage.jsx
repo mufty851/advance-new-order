@@ -6,11 +6,18 @@ export default function SettingsGeneralPage() {
   const [confirmClearImports, setConfirmClearImports] = useState(false);
   const [clearingImports, setClearingImports] = useState(false);
   const [clearImportsMsg, setClearImportsMsg] = useState('');
+  const [confirmReset, setConfirmReset] = useState(null); // 'orders' | 'templates' | 'sends'
+  const [resetting, setResetting] = useState(false);
+  const [resetMsg, setResetMsg] = useState('');
   const [importResult, setImportResult] = useState(null);
   const [importing, setImporting] = useState(false);
   const [exportingOrders, setExportingOrders] = useState(false);
   const [appsScriptUrl, setAppsScriptUrl] = useState('');
   const [appsScriptSecret, setAppsScriptSecret] = useState('');
+  const [roarClientId, setRoarClientId] = useState('');
+  const [roarUser, setRoarUser] = useState('');
+  const [roarPassword, setRoarPassword] = useState('');
+  const [roarEnv, setRoarEnv] = useState('production');
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [showSetup, setShowSetup] = useState(false);
@@ -19,6 +26,9 @@ export default function SettingsGeneralPage() {
   const [testEmail, setTestEmail] = useState('');
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState(null);
+  const [roarDebugAccountId, setRoarDebugAccountId] = useState('');
+  const [roarDebugging, setRoarDebugging] = useState(false);
+  const [roarDebugResult, setRoarDebugResult] = useState(null);
 
   useEffect(() => {
     fetch('/api/settings')
@@ -26,6 +36,10 @@ export default function SettingsGeneralPage() {
       .then(s => {
         setAppsScriptUrl(s.apps_script_url || '');
         setAppsScriptSecret(s.apps_script_secret || '');
+        setRoarClientId(s.roar_client_id || '');
+        setRoarUser(s.roar_user || '');
+        setRoarPassword(s.roar_password || '');
+        setRoarEnv(s.roar_env || 'production');
         setLoaded(s);
       })
       .catch(e => setMessage(`Load failed: ${e.message}`));
@@ -42,6 +56,10 @@ export default function SettingsGeneralPage() {
         body: JSON.stringify({
           apps_script_url: appsScriptUrl,
           apps_script_secret: appsScriptSecret,
+          roar_client_id: roarClientId,
+          roar_user: roarUser,
+          roar_password: roarPassword,
+          roar_env: roarEnv,
         }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -116,6 +134,40 @@ export default function SettingsGeneralPage() {
     }
   }, []);
 
+  async function doReset(target) {
+    setResetting(true);
+    setResetMsg('');
+    try {
+      const res = await fetch(`/api/settings/reset/${target}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setResetMsg(`${target.charAt(0).toUpperCase() + target.slice(1)} reset successfully.`);
+    } catch (e) {
+      setResetMsg(`Reset failed: ${e.message}`);
+    } finally {
+      setResetting(false);
+      setConfirmReset(null);
+    }
+  }
+
+  async function runRoarDebug() {
+    if (!roarDebugAccountId.trim()) return;
+    setRoarDebugging(true);
+    setRoarDebugResult(null);
+    try {
+      const res = await fetch('/api/orders/roar-debug', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accountId: roarDebugAccountId.trim() }),
+      });
+      const json = await res.json();
+      setRoarDebugResult({ ok: res.ok, data: json });
+    } catch (e) {
+      setRoarDebugResult({ ok: false, data: { error: e.message } });
+    } finally {
+      setRoarDebugging(false);
+    }
+  }
+
   if (!loaded) return <div className="text-gray-500 text-sm">Loading…</div>;
 
   return (
@@ -166,11 +218,89 @@ export default function SettingsGeneralPage() {
           </div>
         </div>
 
+        <div className="card p-5">
+          <h2 className="font-semibold mb-1">MatchCraft ROAR API</h2>
+          <p className="text-xs text-gray-500 mb-3">
+            Used to pull market/organization names directly from the MatchCraft platform.
+            Find these credentials under <em>Setup → General → Roar API Access</em> in MatchCraft.
+          </p>
+          <div className="grid grid-cols-2 gap-3 mb-3">
+            <div>
+              <label className="label">Client ID</label>
+              <input className="input font-mono" type="text" placeholder="your-client-id"
+                value={roarClientId} onChange={e => setRoarClientId(e.target.value)} />
+            </div>
+            <div>
+              <label className="label">Environment</label>
+              <select className="input" value={roarEnv} onChange={e => setRoarEnv(e.target.value)}>
+                <option value="production">Production</option>
+                <option value="sandbox">Sandbox</option>
+              </select>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="label">API User (email)</label>
+              <input className="input" type="text" placeholder="api-user@example.com"
+                value={roarUser} onChange={e => setRoarUser(e.target.value)} />
+            </div>
+            <div>
+              <label className="label">API Password</label>
+              <input className="input font-mono" type="password" placeholder="(saved)"
+                value={roarPassword} onChange={e => setRoarPassword(e.target.value)} />
+            </div>
+          </div>
+        </div>
+
         <div className="flex items-center gap-3">
           <button className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
           {message && <span className="text-sm text-gray-700">{message}</span>}
         </div>
       </form>
+
+      <div className="card p-5 mt-6">
+        <h2 className="font-semibold mb-1">Test ROAR connection</h2>
+        <p className="text-xs text-gray-500 mb-3">
+          Enter any Account ID to fetch its data from MatchCraft and inspect the raw response.
+          Use this to confirm your credentials work and to see what the market field is called.
+        </p>
+        <div className="flex gap-2 mb-3">
+          <input
+            className="input font-mono max-w-[200px]"
+            type="text"
+            placeholder="Account ID (e.g. 144483)"
+            value={roarDebugAccountId}
+            onChange={e => setRoarDebugAccountId(e.target.value)}
+            onKeyDown={e => e.key === 'Enter' && runRoarDebug()}
+          />
+          <button
+            type="button"
+            className="btn-secondary whitespace-nowrap"
+            disabled={roarDebugging || !roarDebugAccountId.trim()}
+            onClick={runRoarDebug}
+          >
+            {roarDebugging ? 'Fetching…' : 'Fetch account'}
+          </button>
+          {roarDebugResult && (
+            <button type="button" className="text-xs text-gray-400 hover:text-gray-600" onClick={() => setRoarDebugResult(null)}>✕ Clear</button>
+          )}
+        </div>
+        {roarDebugResult && (
+          <div>
+            <div className={`text-xs font-medium mb-1 ${roarDebugResult.ok ? 'text-green-700' : 'text-red-700'}`}>
+              {roarDebugResult.ok ? '✓ Connected — raw response below' : '✗ Error'}
+            </div>
+            <pre className="font-mono text-xs bg-gray-50 border border-gray-200 rounded p-3 overflow-x-auto overflow-y-auto max-h-96 whitespace-pre-wrap">
+              {JSON.stringify(roarDebugResult.data, null, 2)}
+            </pre>
+            {roarDebugResult.ok && (
+              <p className="text-xs text-gray-500 mt-2">
+                Look inside <code className="bg-gray-100 px-1 rounded">operations[0].result.orders[0]</code> for the market field name.
+              </p>
+            )}
+          </div>
+        )}
+      </div>
 
       {showSetup && (
         <div className="card p-5 mt-6">
@@ -287,6 +417,34 @@ export default function SettingsGeneralPage() {
         )}
       </div>
 
+      <div className="card p-5 mt-6 border-red-200">
+        <h2 className="font-semibold mb-1 text-red-700">Reset data (testing only)</h2>
+        <p className="text-xs text-gray-500 mb-4">
+          Permanently deletes records from a specific table. Use during testing to start fresh.
+          <strong className="text-red-600"> These actions cannot be undone.</strong>
+        </p>
+        <div className="flex flex-wrap gap-3">
+          {[
+            { key: 'orders', label: 'Reset all orders', desc: 'Deletes all orders, imports, and import links' },
+            { key: 'templates', label: 'Reset templates', desc: 'Deletes all email templates' },
+            { key: 'sends', label: 'Reset email log', desc: 'Deletes all sent email records' },
+          ].map(({ key, label, desc }) => (
+            <button
+              key={key}
+              type="button"
+              className="btn-secondary text-xs border-red-200 text-red-700 hover:bg-red-50"
+              title={desc}
+              onClick={() => { setResetMsg(''); setConfirmReset(key); }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {resetMsg && (
+          <div className="mt-3 text-sm text-green-700">✓ {resetMsg}</div>
+        )}
+      </div>
+
       <div className="card p-5 mt-6">
         <h2 className="font-semibold mb-2">Test connection</h2>
         <p className="text-xs text-gray-500 mb-3">
@@ -310,6 +468,27 @@ export default function SettingsGeneralPage() {
           </div>
         )}
       </div>
+      {confirmReset && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => !resetting && setConfirmReset(null)}>
+          <div className="card max-w-md w-full p-6 bg-white" onClick={e => e.stopPropagation()}>
+            <h2 className="text-lg font-bold mb-2 text-red-700">Reset {confirmReset}?</h2>
+            <p className="text-sm text-gray-700 mb-4">
+              This will permanently delete all <strong>{confirmReset}</strong> records. This cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button className="btn-secondary" disabled={resetting} onClick={() => setConfirmReset(null)}>Cancel</button>
+              <button
+                className="bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 disabled:opacity-50 font-medium text-sm"
+                disabled={resetting}
+                onClick={() => doReset(confirmReset)}
+              >
+                {resetting ? 'Resetting…' : `Yes, reset ${confirmReset}`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {confirmClearImports && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => !clearingImports && setConfirmClearImports(false)}>
           <div className="card max-w-md w-full p-6 bg-white" onClick={e => e.stopPropagation()}>

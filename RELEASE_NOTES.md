@@ -2,6 +2,50 @@
 
 ---
 
+## v1.6.0 — MatchCraft ROAR API integration, auto market sync, layout fixes
+
+**Branch:** `feature/v1.5-ux-send-flow-improvements`
+**Date:** 2026-06-11
+
+### What's new
+
+#### Auto market sync from MatchCraft
+Market names are now pulled automatically from the MatchCraft platform every time orders are imported — no manual steps required.
+
+- When the extension pushes orders to `/api/imports`, the server immediately fires a background job that calls the ROAR Connect API for each unique account in the batch.
+- For each order, the market is read from `order.managementHierarchy.path` in the ROAR response.
+- If a market name is new, it is automatically created in the Markets table. The order's Market field is then set.
+- If the API cannot find a market (order not in ROAR, credentials not set, API error), the Market field is left blank — no crash, no partial data.
+- One ROAR API call per unique account ID — efficient even for large import batches.
+
+#### ROAR API credentials in Settings
+A new **MatchCraft ROAR API** section in **Settings → General** stores:
+- Client ID, API user email, API password, and environment (Production / Sandbox)
+- Credentials are saved to the database and persist across restarts — same as the Apps Script credentials.
+
+#### ROAR API test panel
+A **Test ROAR connection** panel in Settings lets you enter any Account ID and see the raw JSON response from MatchCraft. Useful for verifying credentials and inspecting the API response structure before your first real import.
+
+#### Reset buttons for testing
+A new **Reset data** section in Settings → General provides three individual reset buttons — each behind a confirmation modal:
+- **Reset all orders** — clears orders, imports, and import_order link records
+- **Reset templates** — clears all email templates
+- **Reset email log** — clears all sent email records
+
+#### Layout fixes
+- **Orders table:** Market column widened (`w-44`), dropdown no longer truncates long market names. Page container widened to `max-w-[1400px]` so all columns fit without crowding.
+- **Email Log:** Table now has `min-w-[900px]` — scrolls horizontally on narrow screens instead of squishing. Column widths are explicit. Status badges use `whitespace-nowrap` so "✓ Sent" never wraps.
+
+### How to deploy
+
+```bash
+docker compose up --build
+```
+
+No Apps Script changes required for this release.
+
+---
+
 ## v1.5.0 — Send flow improvements, file attachments, imports UX
 
 **Branch:** `feature/v1.5-ux-send-flow-improvements`

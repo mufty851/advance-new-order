@@ -6,9 +6,9 @@ function formatDate(s) {
 }
 
 function StatusBadge({ status }) {
-  if (status === 'sent') return <span className="pill bg-green-100 text-green-800">✓ Sent</span>;
-  if (status === 'failed') return <span className="pill bg-red-100 text-red-800">✗ Failed</span>;
-  return <span className="pill">{status || '—'}</span>;
+  if (status === 'sent') return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 whitespace-nowrap">✓ Sent</span>;
+  if (status === 'failed') return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800 whitespace-nowrap">✗ Failed</span>;
+  return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-700 whitespace-nowrap">{status || '—'}</span>;
 }
 
 function KindBadge({ kind }) {
@@ -31,18 +31,18 @@ export default function SendsTable({ rows }) {
   return (
     <div className="card overflow-hidden">
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="w-full text-sm min-w-[900px]">
           <thead className="bg-gray-50 text-gray-600 text-xs uppercase tracking-wide">
             <tr>
-              <th className="text-left px-4 py-3 whitespace-nowrap">Sent at</th>
-              <th className="text-left px-4 py-3">Kind</th>
-              <th className="text-left px-4 py-3">Order ID</th>
+              <th className="text-left px-4 py-3 whitespace-nowrap w-36">Sent at</th>
+              <th className="text-left px-4 py-3 w-24">Kind</th>
+              <th className="text-left px-4 py-3 w-20">Order ID</th>
               <th className="text-left px-4 py-3">Order Name</th>
               <th className="text-left px-4 py-3">Account</th>
-              <th className="text-left px-4 py-3">Template</th>
+              <th className="text-left px-4 py-3 w-32">Template</th>
               <th className="text-left px-4 py-3">Recipients</th>
-              <th className="text-left px-4 py-3">Attachment</th>
-              <th className="text-left px-4 py-3">Status</th>
+              <th className="text-left px-4 py-3 w-28">Attachment</th>
+              <th className="text-left px-4 py-3 w-20">Status</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
